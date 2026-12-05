@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 Muhammad Tayyab Akram
+ * Copyright (C) 2026 Muhammad Tayyab Akram
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,22 +14,25 @@
  * limitations under the License.
  */
 
-#ifndef _SHEENBIDI__ATTRIBUTE_RUN_ITERATOR_TESTS_H
-#define _SHEENBIDI__ATTRIBUTE_RUN_ITERATOR_TESTS_H
+#ifndef _SHEENBIDI__UNIFORM_RUN_ITERATOR_TESTS_H
+#define _SHEENBIDI__UNIFORM_RUN_ITERATOR_TESTS_H
 
 namespace SheenBidi {
 
-class AttributeRunIteratorTests {
+class UniformRunIteratorTests {
 public:
     void run();
 
 private:
     static void testInitialization();
     static void testBasicIteration();
-    static void testAttributeBoundaries();
-    static void testMultipleAttributes();
-    static void testOverlappingRuns();
-    static void testAttributeMerging();
+    static void testLevelBoundaries();
+    static void testScriptBoundaries();
+    static void testAttributeFiltering();
+    static void testNoAttributesStillYieldsRun();
+    static void testIntersectionOfBoundaries();
+    static void testMultipleParagraphs();
+    static void testPartialRange();
     static void testRetainRelease();
     static void testEdgeCases();
     static void testComplexScenarios();

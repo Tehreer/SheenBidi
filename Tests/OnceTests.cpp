@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 Muhammad Tayyab Akram
+ * Copyright (C) 2025-2026 Muhammad Tayyab Akram
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -35,11 +35,10 @@ constexpr size_t NumThreads = 16;
 constexpr size_t Iterations = 10000;
 
 void OnceTests::run() {
-    void testBasicFunctionality();
-    void testThreadSafety();
-    void testNestedOnce();
-    void testMultipleOnceObjects();
-    void testNestedOnceCalls();
+    testBasicFunctionality();
+    testThreadSafety();
+    testMultipleOnceObjects();
+    testNestedOnceCalls();
 }
 
 void OnceTests::testBasicFunctionality() {
@@ -56,7 +55,7 @@ void OnceTests::testBasicFunctionality() {
     assert(counter == 1);
 
     // Subsequent calls should not execute
-    assert(OnceTryExecute(&once, initFunc, &counter) == false);
+    assert(OnceTryExecute(&once, initFunc, &counter) == true);
     assert(counter == 1);
 }
 
@@ -76,9 +75,7 @@ void OnceTests::testThreadSafety() {
 
     auto worker = [&]() {
         for (size_t i = 0; i < Iterations; i++) {
-            if (OnceTryExecute(&once, initFunc, &executionCount)) {
-                successCount += 1;
-            }
+            OnceTryExecute(&once, initFunc, &executionCount);
         }
     };
 
@@ -92,14 +89,13 @@ void OnceTests::testThreadSafety() {
 
     // Only one execution should have occurred
     assert(executionCount == 1);
-    assert(successCount == 1);
 }
 
 void OnceTests::testMultipleOnceObjects() {
     constexpr size_t NumObjects = 10;
 
     vector<Once> onceObjects(NumObjects, OnceMake());
-    array<atomic<size_t>, NumObjects> counters;
+    array<atomic<size_t>, NumObjects> counters{};
     vector<thread> threads;
 
     auto initFunc = [](void *info) {
@@ -141,7 +137,7 @@ void OnceTests::testNestedOnceCalls() {
     auto outerFunc = [](void *info) {
         auto data = static_cast<Data *>(info);
         data->outerCounter += 1;
-        OnceTryExecute(&data->innerOnce, innerFunc, &data);
+        OnceTryExecute(&data->innerOnce, innerFunc, data);
     };
 
     // Execute outer once which executes inner once

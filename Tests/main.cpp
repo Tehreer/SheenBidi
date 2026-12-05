@@ -34,7 +34,6 @@
 #include "AllocatorTests.h"
 #include "AtomicTests.h"
 #include "AttributeManagerTests.h"
-#include "AttributeRunIteratorTests.h"
 #include "BidiTypeLookupTests.h"
 #include "BracketLookupTests.h"
 #include "BracketQueueTests.h"
@@ -52,6 +51,7 @@
 #include "ScriptTests.h"
 #include "TextTests.h"
 #include "ThreadLocalStorageTests.h"
+#include "UniformRunIteratorTests.h"
 #include "VisualRunIteratorTests.h"
 
 using namespace std;
@@ -82,7 +82,6 @@ int main(int argc, const char *argv[]) {
     AllocatorTests allocatorTests;
     AtomicTests atomicTests;
     AttributeManagerTests attributeManagerTests;
-    AttributeRunIteratorTests attributeRunIteratorTests;
     BracketQueueTests bracketQueueTests;
     CodepointTests codepointTests(unicodeData, bidiBrackets);
     CodepointSequenceTests codepointSequenceTests;
@@ -95,6 +94,7 @@ int main(int argc, const char *argv[]) {
     ScriptTests scriptTests;
     TextTests textTests;
     ThreadLocalStorageTests threadLocalStorageTests;
+    UniformRunIteratorTests uniformRunIteratorTests;
     VisualRunIteratorTests visualRunIteratorTests;
 
     cout << "Testing SheenBidi " << SBVersionGetString() << endl;
@@ -109,7 +109,6 @@ int main(int argc, const char *argv[]) {
     allocatorTests.run();
     atomicTests.run();
     attributeManagerTests.run();
-    attributeRunIteratorTests.run();
     bracketQueueTests.run();
     codepointTests.run();
     codepointSequenceTests.run();
@@ -122,6 +121,7 @@ int main(int argc, const char *argv[]) {
     scriptTests.run();
     textTests.run();
     threadLocalStorageTests.run();
+    uniformRunIteratorTests.run();
     visualRunIteratorTests.run();
 
     cout << "Finished." << endl;

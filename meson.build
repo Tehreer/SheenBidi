@@ -75,7 +75,6 @@ internal_headers = files(
   'Source/Core/Memory.h',
   'Source/Core/Object.h',
   'Source/Core/Once.h',
-  'Source/Core/ThreadFence.h',
   'Source/Core/ThreadLocalStorage.h',
   'Source/Data/BidiTypeLookup.h',
   'Source/Data/GeneralCategoryLookup.h',
@@ -84,6 +83,9 @@ internal_headers = files(
   'Source/Script/ScriptStack.h',
   'Source/Text/AttributeDictionary.h',
   'Source/Text/AttributeManager.h',
+  'Source/Text/BidiTypesBuffer.h',
+  'Source/Text/TextAnalysis.h',
+  'Source/Text/TextBuffer.h',
   'Source/UBA/BidiChain.h',
   'Source/UBA/BracketQueue.h',
   'Source/UBA/BracketType.h',
@@ -126,6 +128,9 @@ else
     'Source/Script/ScriptStack.c',
     'Source/Text/AttributeDictionary.c',
     'Source/Text/AttributeManager.c',
+    'Source/Text/BidiTypesBuffer.c',
+    'Source/Text/TextAnalysis.c',
+    'Source/Text/TextBuffer.c',
     'Source/UBA/BidiChain.c',
     'Source/UBA/BracketQueue.c',
     'Source/UBA/IsolatingRun.c',
@@ -332,10 +337,6 @@ if build_tests
         'Tests/AttributeManagerTests.h',
         'Tests/AttributeManagerTests.cpp'
       ],
-      'AttributeRunIteratorTests': [
-        'Tests/AttributeRunIteratorTests.h',
-        'Tests/AttributeRunIteratorTests.cpp'
-      ],
       'LogicalRunIteratorTests': [
         'Tests/LogicalRunIteratorTests.h',
         'Tests/LogicalRunIteratorTests.cpp'
@@ -351,6 +352,10 @@ if build_tests
       'TextTests': [
         'Tests/TextTests.h',
         'Tests/TextTests.cpp'
+      ],
+      'UniformRunIteratorTests': [
+        'Tests/UniformRunIteratorTests.h',
+        'Tests/UniformRunIteratorTests.cpp'
       ],
       'VisualRunIteratorTests': [
         'Tests/VisualRunIteratorTests.h',
