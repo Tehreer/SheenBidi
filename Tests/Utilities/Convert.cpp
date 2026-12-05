@@ -292,7 +292,10 @@ static unordered_map<SBScript, string> MAP_SCRIPT_TO_STRING = {
     {SBScriptBERF, "Berf"},
     {SBScriptSIDT, "Sidt"},
     {SBScriptTAYO, "Tayo"},
-    {SBScriptTOLS, "Tols"}
+    {SBScriptTOLS, "Tols"},
+    {SBScriptJURC, "Jurc"},
+    {SBScriptPCUN, "Pcun"},
+    {SBScriptSEAL, "Seal"}
 };
 
 const string &Convert::bidiTypeToString(SBBidiType bidiType) {

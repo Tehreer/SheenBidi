@@ -59,7 +59,7 @@ private:
 
     size_t m_segmentSize = 0;
 
-    std::vector<int16_t> m_differences;
+    std::vector<int32_t> m_differences;
     std::vector<DataSegment> m_data;
     std::vector<DataSegment *> m_indexes;
     

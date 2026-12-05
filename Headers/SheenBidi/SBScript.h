@@ -247,7 +247,12 @@ enum {
     SBScriptBERF = 0xAC,    /**< Beria_Erfe */
     SBScriptSIDT = 0xAD,    /**< Sidetic */
     SBScriptTAYO = 0xAE,    /**< Tai_Yo */
-    SBScriptTOLS = 0xAF     /**< Tolong_Siki */
+    SBScriptTOLS = 0xAF,    /**< Tolong_Siki */
+
+    /* Unicode 18.0 */
+    SBScriptJURC = 0xB0,    /**< Jurchen */
+    SBScriptPCUN = 0xB1,    /**< Proto_Cuneiform */
+    SBScriptSEAL = 0xB2     /**< Seal */
 };
 
 /**

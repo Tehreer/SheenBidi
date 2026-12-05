@@ -464,6 +464,12 @@ SBUInt32 SBScriptGetOpenTypeTag(SBScript script)
         return TAG('y', 'i', ' ', ' ');
     case SBScriptZANB:
         return TAG('z', 'a', 'n', 'b');
+    case SBScriptJURC:
+        return TAG('j', 'u', 'r', 'c');
+    case SBScriptPCUN:
+        return TAG('p', 'c', 'u', 'n');
+    case SBScriptSEAL:
+        return TAG('s', 'e', 'a', 'l');
     default:
         return TAG('D', 'F', 'L', 'T');
     }
@@ -822,6 +828,12 @@ SBUInt32 SBScriptGetUnicodeTag(SBScript script)
         return TAG('Z', 'y', 'y', 'y');
     case SBScriptZZZZ:
         return TAG('Z', 'z', 'z', 'z');
+    case SBScriptJURC:
+        return TAG('J', 'u', 'r', 'c');
+    case SBScriptPCUN:
+        return TAG('P', 'c', 'u', 'n');
+    case SBScriptSEAL:
+        return TAG('S', 'e', 'a', 'l');
     default:
         return 0;
     }

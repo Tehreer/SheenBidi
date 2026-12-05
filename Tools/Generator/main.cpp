@@ -63,7 +63,7 @@ int main(int argc, const char * argv[])
     bidiTypeLookup.generateFile(out);
 
     PairingLookupGenerator pairingLookup(bidiMirroring, bidiBrackets);
-    pairingLookup.setSegmentSize(106);
+    pairingLookup.setSegmentSize(128);
     pairingLookup.generateFile(out);
 
     GeneralCategoryLookupGenerator generalCategoryLookup(derivedGeneralCategory);
