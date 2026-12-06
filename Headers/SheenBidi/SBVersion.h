@@ -22,9 +22,9 @@
 SB_EXTERN_C_BEGIN
 
 #define SHEENBIDI_VERSION_MAJOR     3
-#define SHEENBIDI_VERSION_MINOR     0
+#define SHEENBIDI_VERSION_MINOR     1
 #define SHEENBIDI_VERSION_PATCH     0
-#define SHEENBIDI_VERSION_STRING    "3.0.0"
+#define SHEENBIDI_VERSION_STRING    "3.1.0"
 
 /**
  * Returns the version string of the SheenBidi library.
