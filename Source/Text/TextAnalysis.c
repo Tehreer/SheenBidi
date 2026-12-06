@@ -485,7 +485,7 @@ SB_INTERNAL void TextAnalysisGetCodeUnitParagraphInfo(TextAnalysisRef analysis, 
     const TextParagraph *textParagraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
     SBParagraphRef bidiParagraph = textParagraph->bidiParagraph;
 
-    paragraphInfo->index = textParagraph->index;
+    paragraphInfo->offset = textParagraph->index;
     paragraphInfo->length = textParagraph->length;
     paragraphInfo->baseLevel = bidiParagraph->baseLevel;
     paragraphInfo->userInfo = textParagraph->userInfo;

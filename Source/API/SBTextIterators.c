@@ -181,7 +181,7 @@ static SBBoolean AdvanceTextIterator(TextIteratorRef iterator)
  */
 static void InitializeParagraphInfo(SBParagraphInfo *info)
 {
-    info->index = SBInvalidIndex;
+    info->offset = SBInvalidIndex;
     info->length = 0;
     info->baseLevel = 0;
     info->userInfo = NULL;
@@ -240,7 +240,7 @@ SBBoolean SBParagraphIteratorMoveNext(SBParagraphIteratorRef iterator)
         SBParagraphInfo *currentInfo;
 
         currentInfo = &iterator->currentParagraph;
-        currentInfo->index = parent->paragraphStart;
+        currentInfo->offset = parent->paragraphStart;
         currentInfo->length = parent->paragraphEnd - parent->paragraphStart;
         currentInfo->baseLevel = textParagraph->bidiParagraph->baseLevel;
         currentInfo->userInfo = textParagraph->userInfo;

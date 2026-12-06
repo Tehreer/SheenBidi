@@ -94,8 +94,8 @@ typedef struct _SBParagraphUserInfoProtocol {
  * @return
  *      A reference to the text config instance, or `NULL` on failure.
  * @note
- *      Must be populated with an attribute registry before text creation. The base level
- *      defaults to `SBLevelDefaultLTR` until changed via `SBTextConfigSetBaseLevel`.
+ *      A text created with a config that has no attribute registry cannot hold attributes. The base
+ *      level defaults to `SBLevelDefaultLTR` until changed via `SBTextConfigSetBaseLevel`.
  */
 SB_PUBLIC SBTextConfigRef SBTextConfigCreate(void);
 

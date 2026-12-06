@@ -40,7 +40,8 @@ private:
     void testGetBidiTypes();
     void testGetScripts();
     void testGetResolvedLevels();
-    void testGetCodeUnitParagraphInfo();
+    void testGetParagraphInfo();
+    void testCodeUnitAccessors();
     void testIterators();
     void testEditingSession();
     void testEdgeCases();

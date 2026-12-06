@@ -42,13 +42,13 @@ SB_EXTERN_C_BEGIN
 typedef struct _SBParagraphIterator *SBParagraphIteratorRef;
 
 /**
- * Metadata describing a paragraph.
+ * Information of a paragraph in a text.
  */
 typedef struct _SBParagraphInfo {
-    SBUInteger index;     /**< Start index of the paragraph in code units. */
-    SBUInteger length;    /**< Length of the paragraph in code units. */
-    SBLevel baseLevel;    /**< Base level of the paragraph. */
-    const void *userInfo; /**< Opaque per-paragraph pointer; `NULL` if unset or invalidated. */
+    SBUInteger offset;      /**< The index to the first code unit of the paragraph. */
+    SBUInteger length;      /**< The number of code units covering the length of the paragraph. */
+    SBLevel baseLevel;      /**< The base level of the paragraph. */
+    const void *userInfo;   /**< The user info of the paragraph, or `NULL` if unset. */
 } SBParagraphInfo;
 
 /**

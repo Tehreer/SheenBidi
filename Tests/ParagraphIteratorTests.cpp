@@ -73,7 +73,7 @@ void ParagraphIteratorTests::testInitialization() {
     
     auto info = SBParagraphIteratorGetCurrent(iterator);
     assert(info != nullptr);
-    assert(info->index == SBInvalidIndex);
+    assert(info->offset == SBInvalidIndex);
     assert(info->length == 0);
     assert(info->baseLevel == 0);
     assert(info->userInfo == nullptr);
@@ -89,17 +89,17 @@ void ParagraphIteratorTests::testBasicIteration() {
 
     // First paragraph
     assert(SBParagraphIteratorMoveNext(iterator));
-    assert(info->index == 0);
+    assert(info->offset == 0);
     assert(info->length == 6); // "First\n"
 
     // Second paragraph
     assert(SBParagraphIteratorMoveNext(iterator));
-    assert(info->index == 6);
+    assert(info->offset == 6);
     assert(info->length == 7); // "Second\n"
 
     // Third paragraph
     assert(SBParagraphIteratorMoveNext(iterator));
-    assert(info->index == 13);
+    assert(info->offset == 13);
     assert(info->length == 5); // "Third"
 
     // No more paragraphs
@@ -131,12 +131,12 @@ void ParagraphIteratorTests::testPartialRange() {
     
     assert(SBParagraphIteratorMoveNext(iterator));
     const SBParagraphInfo* info = SBParagraphIteratorGetCurrent(iterator);
-    assert(info->index == 4);
+    assert(info->offset == 4);
     assert(info->length == 4); // "Two\n"
     
     assert(SBParagraphIteratorMoveNext(iterator));
     info = SBParagraphIteratorGetCurrent(iterator);
-    assert(info->index == 8);
+    assert(info->offset == 8);
     assert(info->length == 5); // "Three"
     
     SBParagraphIteratorRelease(iterator);
@@ -195,7 +195,7 @@ void ParagraphIteratorTests::testResetBehavior() {
     SBParagraphIteratorReset(iterator, 2, 2);
     assert(SBParagraphIteratorMoveNext(iterator));
     const SBParagraphInfo* info = SBParagraphIteratorGetCurrent(iterator);
-    assert(info->index == 2);
+    assert(info->offset == 2);
     
     // Reset with invalid range
     SBParagraphIteratorReset(iterator, 100, 1);

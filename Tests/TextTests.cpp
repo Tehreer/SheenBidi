@@ -153,7 +153,7 @@ struct AttributeRun {
 
 static void verifyAttributeRuns(SBTextRef text, const SBAttributeFilter *filter,
     const vector<AttributeRun> &runs) {
-    auto textLength = SBTextGetLength(text);
+    auto textLength = SBTextGetCodeUnitCount(text);
     auto attributeList = SBAttributeListCreate();
     vector<AttributeRun> actualRuns;
 
@@ -231,7 +231,8 @@ void TextTests::run() {
     testGetBidiTypes();
     testGetScripts();
     testGetResolvedLevels();
-    testGetCodeUnitParagraphInfo();
+    testGetParagraphInfo();
+    testCodeUnitAccessors();
     testIterators();
     testEditingSession();
     testEdgeCases();
@@ -259,7 +260,7 @@ void TextTests::testCreateImmutableText() {
     assert(text != nullptr);
 
     assert(SBTextGetEncoding(text) == SBStringEncodingUTF8);
-    assert(SBTextGetLength(text) == 11);
+    assert(SBTextGetCodeUnitCount(text) == 11);
     assert(SBTextGetAttributeRegistry(text) == DefaultAttributeRegistry);
 
     SBTextRelease(text);
@@ -270,7 +271,7 @@ void TextTests::testCreateEmptyMutableText() {
     assert(text != nullptr);
 
     assert(SBTextGetEncoding(text) == SBStringEncodingUTF8);
-    assert(SBTextGetLength(text) == 0);
+    assert(SBTextGetCodeUnitCount(text) == 0);
     assert(SBTextGetAttributeRegistry(text) == DefaultAttributeRegistry);
 
     SBTextRelease(text);
@@ -306,7 +307,7 @@ void TextTests::testCreateImmutableCopy() {
     auto copy = SBTextCreateCopy(original);
     assert(copy != nullptr);
 
-    assert(SBTextGetLength(copy) == SBTextGetLength(original));
+    assert(SBTextGetCodeUnitCount(copy) == SBTextGetCodeUnitCount(original));
     assert(SBTextGetEncoding(copy) == SBTextGetEncoding(original));
 
     // Verify content is the same
@@ -327,12 +328,12 @@ void TextTests::testCreateMutableCopy() {
     auto mutableCopy = SBTextCreateMutableCopy(original);
     assert(mutableCopy != nullptr);
 
-    assert(SBTextGetLength(mutableCopy) == SBTextGetLength(original));
+    assert(SBTextGetCodeUnitCount(mutableCopy) == SBTextGetCodeUnitCount(original));
 
     // Test that mutable copy can be modified
     auto appendText = " Appended";
     SBTextAppendCodeUnits(mutableCopy, appendText, 9);
-    assert(SBTextGetLength(mutableCopy) == 22);
+    assert(SBTextGetCodeUnitCount(mutableCopy) == 22);
 
     SBTextRelease(original);
     SBTextRelease(mutableCopy);
@@ -365,10 +366,10 @@ void TextTests::testAppendCodeUnits() {
     auto content2 = " World";
 
     SBTextAppendCodeUnits(text, content1, 5);
-    assert(SBTextGetLength(text) == 5);
+    assert(SBTextGetCodeUnitCount(text) == 5);
 
     SBTextAppendCodeUnits(text, content2, 6);
-    assert(SBTextGetLength(text) == 11);
+    assert(SBTextGetCodeUnitCount(text) == 11);
 
     char buffer[12];
     SBTextGetCodeUnits(text, 0, 11, buffer);
@@ -400,7 +401,7 @@ void TextTests::testInsertCodeUnits() {
 
     // Insert at end
     auto suffix = " suffix";
-    SBTextInsertCodeUnits(text, SBTextGetLength(text), suffix, 7);
+    SBTextInsertCodeUnits(text, SBTextGetCodeUnitCount(text), suffix, 7);
 
     SBTextRelease(text);
 }
@@ -414,7 +415,7 @@ void TextTests::testDeleteCodeUnits() {
 
     // Delete from middle
     SBTextDeleteCodeUnits(text, 5, 6); // Delete " World"
-    assert(SBTextGetLength(text) == 5);
+    assert(SBTextGetCodeUnitCount(text) == 5);
 
     char buffer[6];
     SBTextGetCodeUnits(text, 0, 5, buffer);
@@ -423,11 +424,11 @@ void TextTests::testDeleteCodeUnits() {
 
     // Delete from beginning
     SBTextDeleteCodeUnits(text, 0, 1); // Delete "H"
-    assert(SBTextGetLength(text) == 4);
+    assert(SBTextGetCodeUnitCount(text) == 4);
 
     // Delete from end
     SBTextDeleteCodeUnits(text, 3, 1); // Delete "o"
-    assert(SBTextGetLength(text) == 3);
+    assert(SBTextGetCodeUnitCount(text) == 3);
 
     SBTextRelease(text);
 }
@@ -451,7 +452,7 @@ void TextTests::testReplaceCodeUnits() {
     // Replace entire content
     auto newContent = "New Text";
     SBTextReplaceCodeUnits(text, 0, 11, newContent, 8);
-    assert(SBTextGetLength(text) == 8);
+    assert(SBTextGetCodeUnitCount(text) == 8);
 
     SBTextRelease(text);
 }
@@ -466,7 +467,7 @@ void TextTests::testSetCodeUnits() {
     auto newText = "New Text";
     SBTextSetCodeUnits(text, newText, 8);
 
-    assert(SBTextGetLength(text) == 8);
+    assert(SBTextGetCodeUnitCount(text) == 8);
 
     char buffer[9];
     SBTextGetCodeUnits(text, 0, 8, buffer);
@@ -528,7 +529,7 @@ void TextTests::testGetResolvedLevels() {
     SBTextRelease(text);
 }
 
-void TextTests::testGetCodeUnitParagraphInfo() {
+void TextTests::testGetParagraphInfo() {
     auto content = "First paragraph.\nSecond paragraph.";
     auto text = SBTextCreate(content, 34, SBStringEncodingUTF8, DefaultTextConfig);
     assert(text != nullptr);
@@ -536,18 +537,98 @@ void TextTests::testGetCodeUnitParagraphInfo() {
     SBParagraphInfo info;
 
     // Test the first paragraph
-    SBTextGetCodeUnitParagraphInfo(text, 0, &info);
-    assert(info.index == 0);
+    SBTextGetParagraphInfo(text, 0, &info);
+    assert(info.offset == 0);
     assert(info.length == 17);
     assert(info.baseLevel == 0);
 
     // Test the second paragraph
-    SBTextGetCodeUnitParagraphInfo(text, 17, &info);
-    assert(info.index == 17);
+    SBTextGetParagraphInfo(text, 17, &info);
+    assert(info.offset == 17);
     assert(info.length == 17);
     assert(info.baseLevel == 0);
 
     SBTextRelease(text);
+}
+
+void TextTests::testCodeUnitAccessors() {
+    // UTF-8: pointer, range copy and single code unit agree.
+    {
+        auto content = "Hello\nWorld";
+        auto text = SBTextCreate(content, 11, SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        auto codeUnits = static_cast<const SBUInt8 *>(SBTextGetCodeUnitsPtr(text));
+        auto bidiTypes = SBTextGetBidiTypesPtr(text);
+        assert(memcmp(codeUnits, content, 11) == 0);
+
+        for (SBUInteger i = 0; i < 11; i++) {
+            assert(SBTextGetCodeUnitAtIndex(text, i) == static_cast<SBUInt8>(content[i]));
+            assert(SBTextGetBidiTypeAtIndex(text, i) == bidiTypes[i]);
+        }
+
+        assert(SBTextGetBidiTypeAtIndex(text, 0) == SBBidiTypeL);
+        assert(SBTextGetBidiTypeAtIndex(text, 5) == SBBidiTypeB);
+
+        SBTextRelease(text);
+    }
+
+    // UTF-16 and UTF-32 code units are widened to 32 bits.
+    {
+        auto text16 = SBTextCreate(u"Aא", 2, SBStringEncodingUTF16, DefaultTextConfig);
+        assert(SBTextGetCodeUnitAtIndex(text16, 0) == 0x41);
+        assert(SBTextGetCodeUnitAtIndex(text16, 1) == 0x05D0);
+        assert(SBTextGetBidiTypeAtIndex(text16, 1) == SBBidiTypeR);
+        SBTextRelease(text16);
+
+        auto text32 = SBTextCreate(U"\U0001F600", 1, SBStringEncodingUTF32, DefaultTextConfig);
+        assert(SBTextGetCodeUnitAtIndex(text32, 0) == 0x1F600);
+        SBTextRelease(text32);
+    }
+
+    // Code units and bidi types are up to date inside a batch of edits.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextBeginEditing(text);
+        SBTextAppendCodeUnits(text, "abc", 3);
+        SBTextInsertCodeUnits(text, 1, "\n", 1);
+
+        assert(SBTextGetCodeUnitCount(text) == 4);
+        assert(SBTextGetCodeUnitAtIndex(text, 1) == '\n');
+        assert(SBTextGetBidiTypeAtIndex(text, 1) == SBBidiTypeB);
+        assert(memcmp(SBTextGetCodeUnitsPtr(text), "a\nbc", 4) == 0);
+        assert(SBTextGetBidiTypesPtr(text)[2] == SBBidiTypeL);
+
+        SBTextEndEditing(text);
+        SBTextRelease(text);
+    }
+
+    // A text can be created without a config.
+    {
+        auto text = SBTextCreate("abc", 3, SBStringEncodingUTF8, nullptr);
+        assert(text != nullptr);
+        assert(SBTextGetAttributeRegistry(text) == nullptr);
+
+        SBParagraphInfo info;
+        SBTextGetParagraphInfo(text, 0, &info);
+        assert(info.offset == 0);
+        assert(info.length == 3);
+        assert(info.baseLevel == 0);
+
+        auto list = SBAttributeListCreate();
+        SBUInteger effectiveOffset = SBInvalidIndex;
+        SBUInteger effectiveLength = 0;
+
+        // Without a registry, the list stays empty over the whole text.
+        SBTextGetAttributes(text, 1, nullptr, list, &effectiveOffset, &effectiveLength);
+        assert(SBAttributeListGetCount(list) == 0);
+        assert(effectiveOffset == 0 && effectiveLength == 3);
+
+        SBAttributeListRelease(list);
+        SBTextRelease(text);
+    }
 }
 
 void TextTests::testIterators() {
@@ -596,7 +677,7 @@ void TextTests::testEditingSession() {
     // End editing - analysis should happen now
     SBTextEndEditing(text);
 
-    assert(SBTextGetLength(text) == 16);
+    assert(SBTextGetCodeUnitCount(text) == 16);
 
     SBTextRelease(text);
 }
@@ -605,14 +686,14 @@ void TextTests::testEdgeCases() {
     // Test empty text
     auto emptyText = SBTextCreate("", 0, SBStringEncodingUTF8, DefaultTextConfig);
     assert(emptyText != nullptr);
-    assert(SBTextGetLength(emptyText) == 0);
+    assert(SBTextGetCodeUnitCount(emptyText) == 0);
     SBTextRelease(emptyText);
 
     // Test very long text
     string content(1000, 'A');
     auto longText = SBTextCreate(content.c_str(), 1000, SBStringEncodingUTF8, DefaultTextConfig);
     assert(longText != nullptr);
-    assert(SBTextGetLength(longText) == 1000);
+    assert(SBTextGetCodeUnitCount(longText) == 1000);
     SBTextRelease(longText);
 }
 
@@ -652,7 +733,7 @@ void TextTests::testDifferentBaseLevels() {
     assert(text != nullptr);
 
     // Verify text was created successfully regardless of base level
-    assert(SBTextGetLength(text) == 9);
+    assert(SBTextGetCodeUnitCount(text) == 9);
 
     SBTextRelease(text);
     SBTextConfigRelease(rtlConfig);
@@ -678,7 +759,7 @@ void TextTests::testComplexBidirectionalText() {
     SBTextGetResolvedLevels(text, 0, 22, levels);
 
     // Verify we can process complex text without crashes
-    assert(SBTextGetLength(text) == 22);
+    assert(SBTextGetCodeUnitCount(text) == 22);
 
     SBTextRelease(text);
 }
@@ -1631,7 +1712,7 @@ void TextTests::testAttributeComplexScenarios() {
         assert(mutableCopy != nullptr);
 
         // Verify copies have same content and attributes
-        assert(SBTextGetLength(immutableCopy) == SBTextGetLength(original));
+        assert(SBTextGetCodeUnitCount(immutableCopy) == SBTextGetCodeUnitCount(original));
         verifyAttributeRuns(immutableCopy, SBAttributeScopeCharacter, {
             {0, 20, {{AttributeID::Color, colorValue}}}
         });
@@ -1639,7 +1720,7 @@ void TextTests::testAttributeComplexScenarios() {
             {0, 20, {{AttributeID::Alignment, alignValue}}}
         });
 
-        assert(SBTextGetLength(mutableCopy) == SBTextGetLength(original));
+        assert(SBTextGetCodeUnitCount(mutableCopy) == SBTextGetCodeUnitCount(original));
         verifyAttributeRuns(mutableCopy, SBAttributeScopeCharacter, {
             {0, 20, {{AttributeID::Color, colorValue}}}
         });
@@ -1935,18 +2016,18 @@ void TextTests::testParagraphUserInfoProvider() {
     SBTextAppendCodeUnits(text, content, 34);
 
     SBParagraphInfo firstInfo;
-    SBTextGetCodeUnitParagraphInfo(text, 0, &firstInfo);
+    SBTextGetParagraphInfo(text, 0, &firstInfo);
     assert(firstInfo.userInfo != nullptr);
 
     SBParagraphInfo secondInfo;
-    SBTextGetCodeUnitParagraphInfo(text, 17, &secondInfo);
+    SBTextGetParagraphInfo(text, 17, &secondInfo);
     assert(secondInfo.userInfo != nullptr);
 
     assert(firstInfo.userInfo != secondInfo.userInfo);
     assert(static_cast<const UserInfoValue *>(firstInfo.userInfo)->tag
         != static_cast<const UserInfoValue *>(secondInfo.userInfo)->tag);
 
-    // Also surfaced through the paragraph iterator, not just SBTextGetCodeUnitParagraphInfo.
+    // Also surfaced through the paragraph iterator, not just SBTextGetParagraphInfo.
     auto iterator = SBTextCreateParagraphIterator(text);
     auto current = SBParagraphIteratorGetCurrent(iterator);
 
@@ -1971,7 +2052,7 @@ void TextTests::testParagraphUserInfoProvider() {
     SBTextAppendCodeUnits(optOutText, content, 34);
 
     SBParagraphInfo optOutInfo;
-    SBTextGetCodeUnitParagraphInfo(optOutText, 0, &optOutInfo);
+    SBTextGetParagraphInfo(optOutText, 0, &optOutInfo);
     assert(optOutInfo.userInfo == nullptr);
 
     SBTextRelease(optOutText);
@@ -2020,10 +2101,10 @@ void TextTests::testParagraphUserInfoInvalidation() {
         SBTextAppendCodeUnits(text, content, 12);
 
         SBParagraphInfo info;
-        SBTextGetCodeUnitParagraphInfo(text, 0, &info);
+        SBTextGetParagraphInfo(text, 0, &info);
         auto firstBefore = info.userInfo;
 
-        SBTextGetCodeUnitParagraphInfo(text, 6, &info);
+        SBTextGetParagraphInfo(text, 6, &info);
         auto secondBefore = info.userInfo;
         assert(firstBefore != nullptr && secondBefore != nullptr);
 
@@ -2034,10 +2115,10 @@ void TextTests::testParagraphUserInfoInvalidation() {
 
         SBTextInsertCodeUnits(text, 9, "XYZ", 3); // edit lands inside "Second", not at its boundary
 
-        SBTextGetCodeUnitParagraphInfo(text, 0, &info);
+        SBTextGetParagraphInfo(text, 0, &info);
         assert(info.userInfo == firstBefore); // untouched paragraph: same value, not re-provided
 
-        SBTextGetCodeUnitParagraphInfo(text, 6, &info);
+        SBTextGetParagraphInfo(text, 6, &info);
         assert(info.userInfo != nullptr);
         assert(static_cast<const UserInfoValue *>(info.userInfo)->tag != secondBeforeTag); // regenerated
 
@@ -2054,10 +2135,10 @@ void TextTests::testParagraphUserInfoInvalidation() {
         SBTextAppendCodeUnits(text, content, 34);
 
         SBParagraphInfo info;
-        SBTextGetCodeUnitParagraphInfo(text, 0, &info);
+        SBTextGetParagraphInfo(text, 0, &info);
         auto firstBefore = info.userInfo;
 
-        SBTextGetCodeUnitParagraphInfo(text, 17, &info);
+        SBTextGetParagraphInfo(text, 17, &info);
         auto secondBefore = info.userInfo;
 
         // Captured before the attribute change releases firstBefore (see the identical note in the
@@ -2067,11 +2148,11 @@ void TextTests::testParagraphUserInfoInvalidation() {
         AttributeValue centerAlign("center");
         SBTextSetAttribute(text, 0, 17, AttributeID::Alignment, &centerAlign); // first paragraph only
 
-        SBTextGetCodeUnitParagraphInfo(text, 0, &info);
+        SBTextGetParagraphInfo(text, 0, &info);
         assert(info.userInfo != nullptr);
         assert(static_cast<const UserInfoValue *>(info.userInfo)->tag != firstBeforeTag); // re-provided
 
-        SBTextGetCodeUnitParagraphInfo(text, 17, &info);
+        SBTextGetParagraphInfo(text, 17, &info);
         assert(info.userInfo == secondBefore); // untouched, unaffected by the attribute change
 
         SBTextRelease(text);
@@ -2089,10 +2170,10 @@ void TextTests::testParagraphUserInfoInvalidation() {
         SBTextEndEditing(text);
 
         SBParagraphInfo info;
-        SBTextGetCodeUnitParagraphInfo(text, 0, &info);
+        SBTextGetParagraphInfo(text, 0, &info);
         assert(info.userInfo != nullptr);
 
-        SBTextGetCodeUnitParagraphInfo(text, 6, &info);
+        SBTextGetParagraphInfo(text, 6, &info);
         assert(info.userInfo != nullptr);
 
         SBTextRelease(text);
@@ -2136,7 +2217,7 @@ void TextTests::testParagraphUserInfoCopySharing() {
     SBTextAppendCodeUnits(text, content, 34);
 
     SBParagraphInfo sourceInfo;
-    SBTextGetCodeUnitParagraphInfo(text, 0, &sourceInfo);
+    SBTextGetParagraphInfo(text, 0, &sourceInfo);
     assert(sourceInfo.userInfo != nullptr);
     auto sourceValue = static_cast<const UserInfoValue *>(sourceInfo.userInfo);
     assert(sourceValue->refcount == 1);
@@ -2149,7 +2230,7 @@ void TextTests::testParagraphUserInfoCopySharing() {
     assert(state.callCount == callCountBeforeCopy);
 
     SBParagraphInfo copyInfo;
-    SBTextGetCodeUnitParagraphInfo(copy, 0, &copyInfo);
+    SBTextGetParagraphInfo(copy, 0, &copyInfo);
     assert(copyInfo.userInfo == sourceInfo.userInfo);
     assert(sourceValue->refcount == 2);
 

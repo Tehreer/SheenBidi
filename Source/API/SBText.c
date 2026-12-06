@@ -62,9 +62,24 @@ SBTextRef SBTextCreateCopy(SBTextRef text)
     return copy;
 }
 
+SBTextRef SBTextRetain(SBTextRef text)
+{
+    return ObjectRetain((ObjectRef)text);
+}
+
+void SBTextRelease(SBTextRef text)
+{
+    ObjectRelease((ObjectRef)text);
+}
+
 SBStringEncoding SBTextGetEncoding(SBTextRef text)
 {
     return text->buffer.encoding;
+}
+
+SBUInteger SBTextGetCodeUnitCount(SBTextRef text)
+{
+    return TextBufferGetLength((TextBufferRef)&text->buffer);
 }
 
 SBAttributeRegistryRef SBTextGetAttributeRegistry(SBTextRef text)
@@ -72,52 +87,98 @@ SBAttributeRegistryRef SBTextGetAttributeRegistry(SBTextRef text)
     return text->attributeRegistry;
 }
 
-SBUInteger SBTextGetLength(SBTextRef text)
+const void *SBTextGetCodeUnitsPtr(SBTextRef text)
 {
-    return TextBufferGetLength((TextBufferRef)&text->buffer);
+    return text->buffer.codeUnits.data;
 }
 
-void SBTextGetCodeUnits(SBTextRef text, SBUInteger index, SBUInteger length, void *buffer)
+const SBBidiType *SBTextGetBidiTypesPtr(SBTextRef text)
 {
-    SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, index, length);
+    return text->bidiTypes.bidiTypes.items;
+}
 
+void SBTextGetCodeUnits(SBTextRef text, SBUInteger offset, SBUInteger length, void *buffer)
+{
+    SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, offset, length);
+
+    /* The range MUST be valid. */
     SBAssert(isRangeValid);
 
-    TextBufferGetCodeUnits((TextBufferRef)&text->buffer, index, length, buffer);
+    TextBufferGetCodeUnits((TextBufferRef)&text->buffer, offset, length, buffer);
 }
 
-void SBTextGetBidiTypes(SBTextRef text, SBUInteger index, SBUInteger length, SBBidiType *buffer)
+void SBTextGetBidiTypes(SBTextRef text, SBUInteger offset, SBUInteger length, SBBidiType *buffer)
 {
-    SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, index, length);
+    SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, offset, length);
 
+    /* The range MUST be valid. */
     SBAssert(isRangeValid);
 
-    BidiTypesBufferGetBidiTypes((BidiTypesBufferRef)&text->bidiTypes, index, length, buffer);
+    BidiTypesBufferGetBidiTypes((BidiTypesBufferRef)&text->bidiTypes, offset, length, buffer);
 }
 
-void SBTextGetScripts(SBTextRef text, SBUInteger index, SBUInteger length, SBScript *buffer)
+void SBTextGetResolvedLevels(SBTextRef text, SBUInteger offset, SBUInteger length,
+    SBLevel *buffer)
 {
-    SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, index, length);
+    SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, offset, length);
 
+    /* The range MUST be valid and the text MUST NOT be in a batch of edits. */
     SBAssert(isRangeValid && !text->isEditing);
 
-    TextAnalysisGetScripts((TextAnalysisRef)&text->analysis, index, length, buffer);
+    TextAnalysisGetResolvedLevels((TextAnalysisRef)&text->analysis, offset, length, buffer);
 }
 
-void SBTextGetResolvedLevels(SBTextRef text, SBUInteger index, SBUInteger length, SBLevel *buffer)
+void SBTextGetScripts(SBTextRef text, SBUInteger offset, SBUInteger length, SBScript *buffer)
 {
-    SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, index, length);
+    SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, offset, length);
 
+    /* The range MUST be valid and the text MUST NOT be in a batch of edits. */
     SBAssert(isRangeValid && !text->isEditing);
 
-    TextAnalysisGetResolvedLevels((TextAnalysisRef)&text->analysis, index, length, buffer);
+    TextAnalysisGetScripts((TextAnalysisRef)&text->analysis, offset, length, buffer);
 }
 
-void SBTextGetCodeUnitParagraphInfo(SBTextRef text, SBUInteger index,
-    SBParagraphInfo *paragraphInfo)
+SBUInt32 SBTextGetCodeUnitAtIndex(SBTextRef text, SBUInteger index)
+{
+    const void *codeUnits = text->buffer.codeUnits.data;
+    SBUInt32 codeUnit = 0;
+
+    /* The index MUST be valid. */
+    SBAssert(index < text->buffer.codeUnits.count);
+
+    switch (text->buffer.encoding) {
+    case SBStringEncodingUTF8:
+        codeUnit = ((const SBUInt8 *)codeUnits)[index];
+        break;
+
+    case SBStringEncodingUTF16:
+        codeUnit = ((const SBUInt16 *)codeUnits)[index];
+        break;
+
+    case SBStringEncodingUTF32:
+        codeUnit = ((const SBUInt32 *)codeUnits)[index];
+        break;
+
+    default:
+        break;
+    }
+
+    return codeUnit;
+}
+
+SBBidiType SBTextGetBidiTypeAtIndex(SBTextRef text, SBUInteger index)
+{
+    /* The index MUST be valid. */
+    SBAssert(index < text->buffer.codeUnits.count);
+
+    return text->bidiTypes.bidiTypes.items[index];
+}
+
+void SBTextGetParagraphInfo(SBTextRef text, SBUInteger index, SBParagraphInfo *paragraphInfo)
 {
     SBBoolean isValidIndex = index < text->buffer.codeUnits.count;
 
+    /* The index MUST be valid and the text MUST NOT be in a batch of edits. */
     SBAssert(isValidIndex && !text->isEditing);
 
     TextAnalysisGetCodeUnitParagraphInfo((TextAnalysisRef)&text->analysis, index, paragraphInfo);
@@ -173,7 +234,7 @@ void SBTextGetAttributes(SBTextRef text, SBUInteger index,
     SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
 {
     SBAttributeRegistryRef registry = text->attributeRegistry;
-    SBUInteger textLength = SBTextGetLength(text);
+    SBUInteger textLength = SBTextGetCodeUnitCount(text);
     SBUInteger rangeStart = 0;
     SBUInteger rangeEnd = textLength;
 
@@ -236,16 +297,6 @@ SBVisualRunIteratorRef SBTextCreateVisualRunIterator(SBTextRef text,
     return iterator;
 }
 
-SBTextRef SBTextRetain(SBTextRef text)
-{
-    return ObjectRetain((ObjectRef)text);
-}
-
-void SBTextRelease(SBTextRef text)
-{
-    ObjectRelease((ObjectRef)text);
-}
-
 /* =========================================================================
  * Mutable Text Implementation
  * ========================================================================= */
@@ -295,9 +346,14 @@ SB_INTERNAL SBMutableTextRef SBTextCreateMutableWithParameters(SBStringEncoding 
 
 SBMutableTextRef SBTextCreateMutable(SBStringEncoding encoding, SBTextConfigRef config)
 {
-    SBMutableTextRef text = SBTextCreateMutableWithParameters(encoding,
-        config->attributeRegistry, config->baseLevel, &config->userInfoProtocol,
-        config->userInfoContext);
+    SBMutableTextRef text;
+
+    if (config) {
+        text = SBTextCreateMutableWithParameters(encoding, config->attributeRegistry,
+            config->baseLevel, &config->userInfoProtocol, config->userInfoContext);
+    } else {
+        text = SBTextCreateMutableWithParameters(encoding, NULL, SBLevelDefaultLTR, NULL, NULL);
+    }
 
     if (text) {
         /* TODO: Apply default attributes */
@@ -350,8 +406,8 @@ void SBTextEndEditing(SBMutableTextRef text)
     text->isEditing = SBFalse;
 }
 
-void SBTextAppendCodeUnits(SBMutableTextRef text,
-    const void *codeUnitBuffer, SBUInteger codeUnitCount)
+void SBTextSetCodeUnits(SBMutableTextRef text,
+    const void *codeUnits, SBUInteger codeUnitCount)
 {
     SBAssert(text->isMutable);
 
@@ -359,11 +415,23 @@ void SBTextAppendCodeUnits(SBMutableTextRef text,
         return;
     }
 
-    SBTextInsertCodeUnits(text, text->buffer.codeUnits.count, codeUnitBuffer, codeUnitCount);
+    SBTextReplaceCodeUnits(text, 0, text->buffer.codeUnits.count, codeUnits, codeUnitCount);
+}
+
+void SBTextAppendCodeUnits(SBMutableTextRef text,
+    const void *codeUnits, SBUInteger codeUnitCount)
+{
+    SBAssert(text->isMutable);
+
+    if (!text->isMutable) {
+        return;
+    }
+
+    SBTextInsertCodeUnits(text, text->buffer.codeUnits.count, codeUnits, codeUnitCount);
 }
 
 void SBTextInsertCodeUnits(SBMutableTextRef text, SBUInteger index,
-    const void *codeUnitBuffer, SBUInteger codeUnitCount)
+    const void *codeUnits, SBUInteger codeUnitCount)
 {
     SBAssert(text->isMutable && index <= text->buffer.codeUnits.count);
 
@@ -373,7 +441,7 @@ void SBTextInsertCodeUnits(SBMutableTextRef text, SBUInteger index,
 
     if (codeUnitCount > 0) {
         /* Splice into the raw code-unit storage */
-        TextBufferInsertCodeUnits(&text->buffer, index, codeUnitBuffer, codeUnitCount);
+        TextBufferInsertCodeUnits(&text->buffer, index, codeUnits, codeUnitCount);
 
         /* Re-derive bidi types immediately; paragraph boundaries need them as input */
         BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, index, 0, codeUnitCount);
@@ -391,10 +459,10 @@ void SBTextInsertCodeUnits(SBMutableTextRef text, SBUInteger index,
     }
 }
 
-void SBTextDeleteCodeUnits(SBMutableTextRef text, SBUInteger index, SBUInteger length)
+void SBTextDeleteCodeUnits(SBMutableTextRef text, SBUInteger offset, SBUInteger length)
 {
-    SBUInteger rangeEnd = index + length;
-    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && index <= rangeEnd);
+    SBUInteger rangeEnd = offset + length;
+    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
 
     SBAssert(text->isMutable && isRangeValid);
 
@@ -403,10 +471,10 @@ void SBTextDeleteCodeUnits(SBMutableTextRef text, SBUInteger index, SBUInteger l
     }
 
     if (length > 0) {
-        TextBufferDeleteCodeUnits(&text->buffer, index, length);
-        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, index, length, 0);
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes, index, length, 0);
-        AttributeManagerRemoveRange(&text->attributeManager, index, length);
+        TextBufferDeleteCodeUnits(&text->buffer, offset, length);
+        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, offset, length, 0);
+        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes, offset, length, 0);
+        AttributeManagerRemoveRange(&text->attributeManager, offset, length);
 
         if (!text->isEditing) {
             /* Perform immediate analysis if not in batch editing mode */
@@ -415,23 +483,11 @@ void SBTextDeleteCodeUnits(SBMutableTextRef text, SBUInteger index, SBUInteger l
     }
 }
 
-void SBTextSetCodeUnits(SBMutableTextRef text,
-    const void *codeUnitBuffer, SBUInteger codeUnitCount)
+void SBTextReplaceCodeUnits(SBMutableTextRef text, SBUInteger offset, SBUInteger length,
+    const void *codeUnits, SBUInteger codeUnitCount)
 {
-    SBAssert(text->isMutable);
-
-    if (!text->isMutable) {
-        return;
-    }
-
-    SBTextReplaceCodeUnits(text, 0, text->buffer.codeUnits.count, codeUnitBuffer, codeUnitCount);
-}
-
-void SBTextReplaceCodeUnits(SBMutableTextRef text, SBUInteger index, SBUInteger length,
-    const void *codeUnitBuffer, SBUInteger codeUnitCount)
-{
-    SBUInteger rangeEnd = index + length;
-    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && index <= rangeEnd);
+    SBUInteger rangeEnd = offset + length;
+    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
 
     SBAssert(text->isMutable && isRangeValid);
 
@@ -440,10 +496,10 @@ void SBTextReplaceCodeUnits(SBMutableTextRef text, SBUInteger index, SBUInteger 
     }
 
     if (length > 0 || codeUnitCount > 0) {
-        TextBufferReplaceCodeUnits(&text->buffer, index, length, codeUnitBuffer, codeUnitCount);
-        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, index, length, codeUnitCount);
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes, index, length, codeUnitCount);
-        AttributeManagerReplaceRange(&text->attributeManager, index, length, codeUnitCount);
+        TextBufferReplaceCodeUnits(&text->buffer, offset, length, codeUnits, codeUnitCount);
+        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, offset, length, codeUnitCount);
+        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes, offset, length, codeUnitCount);
+        AttributeManagerReplaceRange(&text->attributeManager, offset, length, codeUnitCount);
 
         if (!text->isEditing) {
             /* Perform immediate analysis if not in batch editing mode */
@@ -452,11 +508,11 @@ void SBTextReplaceCodeUnits(SBMutableTextRef text, SBUInteger index, SBUInteger 
     }
 }
 
-void SBTextSetAttribute(SBMutableTextRef text, SBUInteger index, SBUInteger length,
+void SBTextSetAttribute(SBMutableTextRef text, SBUInteger offset, SBUInteger length,
     SBAttributeID attributeID, const void *attributeValue)
 {
-    SBUInteger rangeEnd = index + length;
-    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && index <= rangeEnd);
+    SBUInteger rangeEnd = offset + length;
+    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
 
     SBAssert(text->isMutable && isRangeValid);
 
@@ -466,15 +522,15 @@ void SBTextSetAttribute(SBMutableTextRef text, SBUInteger index, SBUInteger leng
 
     if (length > 0) {
         AttributeManagerSetAttribute(&text->attributeManager,
-            index, length, attributeID, attributeValue);
+            offset, length, attributeID, attributeValue);
     }
 }
 
-void SBTextRemoveAttribute(SBMutableTextRef text, SBUInteger index, SBUInteger length,
+void SBTextRemoveAttribute(SBMutableTextRef text, SBUInteger offset, SBUInteger length,
     SBAttributeID attributeID)
 {
-    SBUInteger rangeEnd = index + length;
-    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && index <= rangeEnd);
+    SBUInteger rangeEnd = offset + length;
+    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
 
     SBAssert(text->isMutable && isRangeValid);
 
@@ -483,7 +539,7 @@ void SBTextRemoveAttribute(SBMutableTextRef text, SBUInteger index, SBUInteger l
     }
 
     if (length > 0) {
-        AttributeManagerRemoveAttribute(&text->attributeManager, index, length, attributeID);
+        AttributeManagerRemoveAttribute(&text->attributeManager, offset, length, attributeID);
     }
 }
 
