@@ -348,71 +348,6 @@ SB_PUBLIC SBScriptRunIteratorRef SBScriptRunIteratorRetain(SBScriptRunIteratorRe
 SB_PUBLIC void SBScriptRunIteratorRelease(SBScriptRunIteratorRef iterator);
 
 /* ----------------------------------
- * Attribute Filter
- * ---------------------------------- */
-
-enum {
-    SBAttributeFilterKindAny        = 0, /**< Match any attribute, ignoring ID, group, and scope. */
-    SBAttributeFilterKindID         = 1, /**< Filter by a single attribute ID. */
-    SBAttributeFilterKindCollection = 2  /**< Filter by attribute group and scope. */
-};
-/**
- * Discriminator for `SBAttributeFilter`, indicating which criteria it filters by.
- */
-typedef SBUInt8 SBAttributeFilterKind;
-
-/**
- * Describes how attributes should be filtered, or bounded (for `SBUniformRunIterator`): by a
- * single attribute ID, by an attribute group/scope collection, or by a change in any attribute at
- * all. Used by both `SBTextGetAttributes` and `SBUniformRunIterator`.
- *
- * Construct instances with `SBAttributeFilterMakeID`, `SBAttributeFilterMakeCollection`, or
- * `SBAttributeFilterMakeAny` rather than initializing the fields directly.
- */
-typedef struct _SBAttributeFilter {
-    SBAttributeFilterKind kind;
-    union {
-        SBAttributeID attributeID;
-        struct {
-            SBAttributeGroup group;
-            SBAttributeScope scope;
-        } collection;
-    } value;
-} SBAttributeFilter;
-
-/**
- * Creates a filter that matches runs by the specified attribute ID.
- *
- * @param attributeID
- *      The attribute ID by which to filter.
- * @return
- *      An `SBAttributeFilter` configured to filter by attribute ID.
- */
-SB_PUBLIC SBAttributeFilter SBAttributeFilterMakeID(SBAttributeID attributeID);
-
-/**
- * Creates a filter that matches runs by the specified attribute group and scope.
- *
- * @param attributeGroup
- *      The attribute group by which to filter.
- * @param attributeScope
- *      The attribute scope by which to filter.
- * @return
- *      An `SBAttributeFilter` configured to filter by attribute group/scope.
- */
-SB_PUBLIC SBAttributeFilter SBAttributeFilterMakeCollection(SBAttributeGroup attributeGroup,
-    SBAttributeScope attributeScope);
-
-/**
- * Creates a filter that matches runs bounded by a change in *any* attribute, regardless of ID,
- * group, or scope (character- or paragraph-scoped alike).
- *
- * @return
- *      An `SBAttributeFilter` configured to match any attribute.
- */
-SB_PUBLIC SBAttributeFilter SBAttributeFilterMakeAny(void);
-
-/* ----------------------------------
  * Uniform Run Iterator
  * ---------------------------------- */
 
@@ -421,8 +356,7 @@ SB_PUBLIC SBAttributeFilter SBAttributeFilterMakeAny(void);
  *
  * Iterates over runs of text that are simultaneously uniform in bidirectional embedding level,
  * Unicode script, and a caller-specified attribute filter (by attribute ID, group/scope, or any
- * attribute change; see `SBAttributeFilterMakeID`, `SBAttributeFilterMakeCollection`, and
- * `SBAttributeFilterMakeAny`). Each run is the intersection of the corresponding logical run,
+ * attribute change; see `SBAttributeFilter`). Each run is the intersection of the corresponding logical run,
  * script run, and attribute run, making it the finest-grained unit that can be safely processed as
  * one piece (for example, handed to a text shaping engine) without crossing a level, script, or
  * filtered-attribute boundary. The iterator retains its parent `SBText` and must be released when
@@ -463,18 +397,17 @@ SB_PUBLIC SBTextRef SBUniformRunIteratorGetText(SBUniformRunIteratorRef iterator
 
 /**
  * Configures the iterator's attribute filter, determining the attribute-uniformity boundary of
- * each run, replacing any previously configured filter (by default, `SBAttributeFilterMakeAny`).
+ * each run, replacing any previously configured filter (by default, all attributes).
  * Runs are never skipped: a run with no matching attributes is still returned (with an empty
  * attribute list) as long as its level and script remain uniform.
  *
  * @param iterator
  *      Uniform run iterator.
  * @param filter
- *      The filter to apply, constructed via `SBAttributeFilterMakeID`,
- *      `SBAttributeFilterMakeCollection`, or `SBAttributeFilterMakeAny`.
+ *      The filter to apply; copied. Can be `NULL` to select all attributes.
  */
 SB_PUBLIC void SBUniformRunIteratorSetupFilter(SBUniformRunIteratorRef iterator,
-    SBAttributeFilter filter);
+    const SBAttributeFilter *filter);
 
 /**
  * Resets iteration to the specified code-unit range.

@@ -101,14 +101,6 @@ SB_INTERNAL SBLogicalRunIteratorRef SBLogicalRunIteratorCreate(SBTextRef text);
 SB_INTERNAL SBScriptRunIteratorRef SBScriptRunIteratorCreate(SBTextRef text);
 
 /**
- * Resolves an `SBAttributeFilter` into the group/scope parameters expected by the group/scope
- * based attribute-filtering routines, treating `SBAttributeFilterKindAny` (and any other
- * non-collection kind) as "no group restriction, any scope."
- */
-SB_INTERNAL void GetCollectionFilterParams(SBAttributeFilter filter, SBAttributeGroup *filterGroup,
-    SBAttributeScope *filterScope);
-
-/**
  * Creates and initializes an iterator that can traverse through runs of text that are
  * simultaneously uniform in bidirectional embedding level, script, and a caller-specified attribute
  * filter. Each run is the intersection of the corresponding logical run, script run, and attribute

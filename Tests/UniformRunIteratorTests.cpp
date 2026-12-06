@@ -241,7 +241,8 @@ void UniformRunIteratorTests::testAttributeFiltering() {
     auto run = SBUniformRunIteratorGetCurrent(iterator);
 
     // Filtering on the typeface group must split at the attribute boundary.
-    SBUniformRunIteratorSetupFilter(iterator, SBAttributeFilterMakeID(typeface));
+    SBAttributeFilter typefaceFilter = { typeface, SBAttributeGroupNone, SBAttributeScopeAny };
+    SBUniformRunIteratorSetupFilter(iterator, &typefaceFilter);
 
     assert(SBUniformRunIteratorMoveNext(iterator));
     assert(run->index == 0);
@@ -257,8 +258,8 @@ void UniformRunIteratorTests::testAttributeFiltering() {
 
     // Filtering on a group that was never set must yield one empty-attribute run spanning
     // the whole text -- the typeface boundary is irrelevant to this filter.
-    SBUniformRunIteratorSetupFilter(iterator,
-        SBAttributeFilterMakeCollection(2, SBAttributeScopeCharacter));
+    SBAttributeFilter groupFilter = { SBAttributeIDNone, 2, SBAttributeScopeCharacter };
+    SBUniformRunIteratorSetupFilter(iterator, &groupFilter);
     (void)color;
 
     assert(SBUniformRunIteratorMoveNext(iterator));
@@ -266,6 +267,19 @@ void UniformRunIteratorTests::testAttributeFiltering() {
     assert(run->length == 6);
     assert(run->attributes != nullptr);
     assert(SBAttributeListGetCount(run->attributes) == 0);
+
+    assert(!SBUniformRunIteratorMoveNext(iterator));
+
+    // A NULL filter selects every attribute again, so the typeface boundary reappears.
+    SBUniformRunIteratorSetupFilter(iterator, nullptr);
+
+    assert(SBUniformRunIteratorMoveNext(iterator));
+    assert(run->index == 0);
+    assert(run->length == 3);
+
+    assert(SBUniformRunIteratorMoveNext(iterator));
+    assert(run->index == 3);
+    assert(run->length == 3);
 
     assert(!SBUniformRunIteratorMoveNext(iterator));
 
@@ -314,7 +328,8 @@ void UniformRunIteratorTests::testIntersectionOfBoundaries() {
     SBTextSetAttribute(text, 8, 8, typeface, &Typeface::SansSerif);
 
     auto iterator = SBTextCreateUniformRunIterator(text);
-    SBUniformRunIteratorSetupFilter(iterator, SBAttributeFilterMakeID(typeface));
+    SBAttributeFilter typefaceFilter = { typeface, SBAttributeGroupNone, SBAttributeScopeAny };
+    SBUniformRunIteratorSetupFilter(iterator, &typefaceFilter);
     auto run = SBUniformRunIteratorGetCurrent(iterator);
 
     struct Expected {
@@ -479,7 +494,8 @@ void UniformRunIteratorTests::testComplexScenarios() {
     SBTextSetAttribute(text, 5, 4, typeface, &Typeface::SansSerif);
 
     auto iterator = SBTextCreateUniformRunIterator(text);
-    SBUniformRunIteratorSetupFilter(iterator, SBAttributeFilterMakeID(typeface));
+    SBAttributeFilter typefaceFilter = { typeface, SBAttributeGroupNone, SBAttributeScopeAny };
+    SBUniformRunIteratorSetupFilter(iterator, &typefaceFilter);
     auto run = SBUniformRunIteratorGetCurrent(iterator);
 
     struct Expected {

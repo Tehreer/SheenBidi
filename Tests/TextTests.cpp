@@ -151,7 +151,7 @@ struct AttributeRun {
     map<SBAttributeID, AttributeValue> attributes;
 };
 
-static void verifyAttributeRuns(SBTextRef text, SBAttributeFilter filter,
+static void verifyAttributeRuns(SBTextRef text, const SBAttributeFilter *filter,
     const vector<AttributeRun> &runs) {
     auto textLength = SBTextGetLength(text);
     SBUInteger index = 0;
@@ -188,7 +188,8 @@ static void verifyAttributeRuns(SBTextRef text, SBAttributeFilter filter,
 
 static void verifyAttributeRuns(SBTextRef text, SBAttributeScope scope,
     const vector<AttributeRun> &runs) {
-    verifyAttributeRuns(text, SBAttributeFilterMakeCollection(SBAttributeGroupNone, scope), runs);
+    SBAttributeFilter filter = { SBAttributeIDNone, SBAttributeGroupNone, scope };
+    verifyAttributeRuns(text, &filter, runs);
 }
 
 void TextTests::run() {
@@ -1630,7 +1631,7 @@ void TextTests::testAttributeComplexScenarios() {
 
 void TextTests::testAttributeAnyFilter() {
     // Different character-scoped values combined with a uniform paragraph-scoped value spanning
-    // the whole text: SBAttributeFilterMakeAny() must split on the character-scope boundary while
+    // the whole text: a NULL filter must split on the character-scope boundary while
     // merging the paragraph-scoped value across it, combining both scopes into each run.
     {
         auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
@@ -1647,7 +1648,7 @@ void TextTests::testAttributeAnyFilter() {
         SBTextSetAttribute(text, 3, 3, AttributeID::Color, &blueColor);
         SBTextSetAttribute(text, 0, 6, AttributeID::Alignment, &leftAlign);
 
-        verifyAttributeRuns(text, SBAttributeFilterMakeAny(), {
+        verifyAttributeRuns(text, nullptr, {
             {0, 3, {{AttributeID::Color, redColor}, {AttributeID::Alignment, leftAlign}}},
             {3, 3, {{AttributeID::Color, blueColor}, {AttributeID::Alignment, leftAlign}}}
         });
@@ -1668,7 +1669,7 @@ void TextTests::testAttributeAnyFilter() {
         SBTextSetAttribute(text, 0, 2, AttributeID::Color, &greenColor);
         SBTextSetAttribute(text, 2, 3, AttributeID::Color, &greenColor);
 
-        verifyAttributeRuns(text, SBAttributeFilterMakeAny(), {
+        verifyAttributeRuns(text, nullptr, {
             {0, 5, {{AttributeID::Color, greenColor}}}
         });
 
@@ -1687,7 +1688,7 @@ void TextTests::testAttributeListRetainRelease() {
     SBTextSetAttribute(text, 0, 3, AttributeID::Color, &redColor);
 
     SBUInteger length = 0;
-    auto attributes = SBTextGetAttributes(text, SBAttributeFilterMakeAny(), 0, &length);
+    auto attributes = SBTextGetAttributes(text, nullptr, 0, &length);
     assert(attributes != nullptr);
     assert(SBAttributeListGetCount(attributes) == 1);
 

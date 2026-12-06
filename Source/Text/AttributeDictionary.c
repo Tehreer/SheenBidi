@@ -32,7 +32,7 @@
  * Determines whether an attribute item matches the specified filter criteria.
  *
  * Checks if the attribute's scope matches the target scope, unless the target scope is the
- * internal AttributeScopeAny sentinel, in which case every scope matches. If a specific group
+ * SBAttributeScopeAny filter value, in which case every scope matches. If a specific group
  * filter is provided (not SBAttributeGroupNone), also verifies that the attribute's group
  * matches. Both conditions must be satisfied for the item to be considered a match.
  */
@@ -45,7 +45,7 @@ static SBBoolean CheckAttributeMatchesFilter(SBAttributeItem *item,
     attributeInfo = SBAttributeRegistryGetInfoReference(registry, item->attributeID);
 
     /* Match the scope first */
-    matchesFilter = (filterScope == AttributeScopeAny || attributeInfo->scope == filterScope);
+    matchesFilter = (filterScope == SBAttributeScopeAny || attributeInfo->scope == filterScope);
 
     /* Match the group if a specific group filter is provided */
     if (matchesFilter && filterGroup != SBAttributeGroupNone) {

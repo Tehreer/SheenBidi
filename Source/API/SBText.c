@@ -21,6 +21,7 @@
 #include <stddef.h>
 
 #include <API/SBAssert.h>
+#include <API/SBAttributeInfo.h>
 #include <API/SBAttributeRegistry.h>
 #include <API/SBTextConfig.h>
 #include <API/SBTextIterators.h>
@@ -136,7 +137,7 @@ SBScriptRunIteratorRef SBTextCreateScriptRunIterator(SBTextRef text)
     return SBScriptRunIteratorCreate(text);
 }
 
-SBAttributeListRef SBTextGetAttributes(SBTextRef text, SBAttributeFilter filter,
+SBAttributeListRef SBTextGetAttributes(SBTextRef text, const SBAttributeFilter *filter,
     SBUInteger index, SBUInteger *outLength)
 {
     AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
@@ -149,20 +150,20 @@ SBAttributeListRef SBTextGetAttributes(SBTextRef text, SBAttributeFilter filter,
     textLength = SBTextGetLength(text);
     runEnd = index;
 
-    SBAssert(index < textLength);
+    /* The index MUST be valid and the filter MUST NOT combine an attribute ID with a group. */
+    SBAssert(index < textLength && SBAttributeFilterIsValid(filter));
 
     AttributeDictionaryInitialize(&dictionary, registry);
 
-    if (filter.kind == SBAttributeFilterKindID) {
+    if (filter && filter->attributeID != SBAttributeIDNone) {
         AttributeManagerGetOnwardRunByFilteringID(manager, &runEnd, textLength,
-            filter.value.attributeID, &dictionary);
+            filter->attributeID, &dictionary);
+    } else if (filter) {
+        AttributeManagerGetOnwardRunByFilteringCollection(manager, &runEnd, textLength,
+            filter->scope, filter->group, &dictionary);
     } else {
-        SBAttributeGroup filterGroup;
-        SBAttributeScope filterScope;
-
-        GetCollectionFilterParams(filter, &filterGroup, &filterScope);
-        AttributeManagerGetOnwardRunByFilteringCollection(manager, &runEnd, textLength, filterScope,
-            filterGroup, &dictionary);
+        AttributeManagerGetOnwardRunByFilteringCollection(manager, &runEnd, textLength,
+            SBAttributeScopeAny, SBAttributeGroupNone, &dictionary);
     }
 
     result = AttributeDictionaryRelinquish(&dictionary);

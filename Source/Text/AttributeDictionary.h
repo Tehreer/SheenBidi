@@ -24,13 +24,6 @@
 #include <SheenBidi/SBAttributeRegistry.h>
 #include <API/SBAttributeList.h>
 
-/**
- * Filter-only sentinel scope value that matches attributes of any scope. Never a real attribute's
- * registered scope, and deliberately not part of the public `SBAttributeScope` enum, so callers
- * can only reach "any scope" filtering through `SBAttributeFilterMakeAny`.
- */
-#define AttributeScopeAny  ((SBAttributeScope)0xFF)
-
 typedef struct _AttributeDictionary {
     SBAttributeListRef _list;
 } AttributeDictionary, *AttributeDictionaryRef;

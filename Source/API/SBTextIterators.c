@@ -21,6 +21,7 @@
 #include <stddef.h>
 
 #include <API/SBAssert.h>
+#include <API/SBAttributeInfo.h>
 #include <API/SBAttributeList.h>
 #include <API/SBAttributeRegistry.h>
 #include <API/SBLine.h>
@@ -533,52 +534,6 @@ void SBScriptRunIteratorRelease(SBScriptRunIteratorRef iterator)
 }
 
 /* ==========================================================================
- * Attribute Filter Implementation
- * ========================================================================== */
-
-SBAttributeFilter SBAttributeFilterMakeID(SBAttributeID attributeID)
-{
-    SBAttributeFilter filter;
-    filter.kind = SBAttributeFilterKindID;
-    filter.value.attributeID = attributeID;
-    return filter;
-}
-
-SBAttributeFilter SBAttributeFilterMakeCollection(SBAttributeGroup attributeGroup,
-    SBAttributeScope attributeScope)
-{
-    SBAttributeFilter filter;
-    filter.kind = SBAttributeFilterKindCollection;
-    filter.value.collection.group = attributeGroup;
-    filter.value.collection.scope = attributeScope;
-    return filter;
-}
-
-SBAttributeFilter SBAttributeFilterMakeAny(void)
-{
-    SBAttributeFilter filter;
-    filter.kind = SBAttributeFilterKindAny;
-    return filter;
-}
-
-/**
- * Resolves an `SBAttributeFilter` into the group/scope parameters expected by the group/scope
- * based attribute-filtering routines, treating `SBAttributeFilterKindAny` (and any other
- * non-collection kind) as "no group restriction, any scope."
- */
-SB_INTERNAL void GetCollectionFilterParams(SBAttributeFilter filter, SBAttributeGroup *filterGroup,
-    SBAttributeScope *filterScope)
-{
-    if (filter.kind == SBAttributeFilterKindCollection) {
-        *filterGroup = filter.value.collection.group;
-        *filterScope = filter.value.collection.scope;
-    } else {
-        *filterGroup = SBAttributeGroupNone;
-        *filterScope = AttributeScopeAny;
-    }
-}
-
-/* ==========================================================================
  * Uniform Run Iterator Implementation
  * ========================================================================== */
 
@@ -627,7 +582,9 @@ SB_INTERNAL SBUniformRunIteratorRef SBUniformRunIteratorCreate(SBTextRef text)
         iterator->rangeIndex = 0;
         iterator->rangeLength = text->buffer.codeUnits.count;
         iterator->boundaryIndex = SBInvalidIndex;
-        iterator->filter = SBAttributeFilterMakeAny();
+        iterator->filter.attributeID = SBAttributeIDNone;
+        iterator->filter.group = SBAttributeGroupNone;
+        iterator->filter.scope = SBAttributeScopeAny;
 
         AttributeDictionaryInitialize(&iterator->items, text->attributeRegistry);
     }
@@ -640,9 +597,19 @@ SBTextRef SBUniformRunIteratorGetText(SBUniformRunIteratorRef iterator)
     return iterator->parent.text;
 }
 
-void SBUniformRunIteratorSetupFilter(SBUniformRunIteratorRef iterator, SBAttributeFilter filter)
+void SBUniformRunIteratorSetupFilter(SBUniformRunIteratorRef iterator,
+    const SBAttributeFilter *filter)
 {
-    iterator->filter = filter;
+    /* The filter MUST NOT combine an attribute ID with a group. */
+    SBAssert(SBAttributeFilterIsValid(filter));
+
+    if (filter) {
+        iterator->filter = *filter;
+    } else {
+        iterator->filter.attributeID = SBAttributeIDNone;
+        iterator->filter.group = SBAttributeGroupNone;
+        iterator->filter.scope = SBAttributeScopeAny;
+    }
 
     SBUniformRunIteratorReset(iterator, iterator->rangeIndex, iterator->rangeLength);
 }
@@ -702,8 +669,6 @@ SBBoolean SBUniformRunIteratorMoveNext(SBUniformRunIteratorRef iterator)
         SBUInteger scriptEnd = runStart;
         SBUInteger attributeEnd = parent->paragraphStart + runStart;
         SBUInteger mergedEnd;
-        SBAttributeGroup filterGroup;
-        SBAttributeScope filterScope;
 
         /* Get bidirectional and script information for the paragraph */
         embeddingLevels = &textParagraph->bidiParagraph->fixedLevels[paragraphOffset];
@@ -720,13 +685,12 @@ SBBoolean SBUniformRunIteratorMoveNext(SBUniformRunIteratorRef iterator)
         }
 
         /* Find the end of the current attribute run, clamped to the paragraph boundary */
-        if (iterator->filter.kind == SBAttributeFilterKindID) {
+        if (iterator->filter.attributeID != SBAttributeIDNone) {
             AttributeManagerGetOnwardRunByFilteringID(manager, &attributeEnd, parent->paragraphEnd,
-                iterator->filter.value.attributeID, &iterator->items);
+                iterator->filter.attributeID, &iterator->items);
         } else {
-            GetCollectionFilterParams(iterator->filter, &filterGroup, &filterScope);
             AttributeManagerGetOnwardRunByFilteringCollection(manager, &attributeEnd, parent->paragraphEnd,
-                filterScope, filterGroup, &iterator->items);
+                iterator->filter.scope, iterator->filter.group, &iterator->items);
         }
 
         /* Take the nearest of the level, script, and attribute boundaries */

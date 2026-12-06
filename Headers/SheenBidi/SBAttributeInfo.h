@@ -35,7 +35,7 @@ enum {
 typedef SBUInteger SBAttributeID;
 
 enum {
-    SBAttributeGroupNone = 0        /**< No Special Grouping */
+    SBAttributeGroupNone = 0        /**< No special grouping; as a filter, every group. */
 };
 /**
  * Abstract grouping for attributes (e.g., shaping, paint, language).
@@ -46,7 +46,8 @@ typedef SBUInt8 SBAttributeGroup;
 
 enum {
     SBAttributeScopeCharacter = 0,  /**< Applies only to the exact character range. */
-    SBAttributeScopeParagraph = 1   /**< Applies to entire paragraphs intersecting range. */
+    SBAttributeScopeParagraph = 1,  /**< Applies to entire paragraphs intersecting range. */
+    SBAttributeScopeAny       = 0xFF /**< Used only as a filter: every scope. */
 };
 /**
  * Application scope for an attribute.
@@ -118,6 +119,24 @@ typedef struct _SBAttributeInfo {
      */
     SBAttributeScope scope;
 } SBAttributeInfo;
+
+/**
+ * Selects a set of attributes.
+ *
+ * If `attributeID` is not `SBAttributeIDNone`, only that attribute is selected. In that case,
+ * `group` must be `SBAttributeGroupNone`, and `scope` is ignored. Otherwise, every attribute
+ * matching both `group` and `scope` is selected, where `SBAttributeGroupNone` matches every group
+ * and `SBAttributeScopeAny` matches every scope.
+ *
+ * A zero-initialized filter selects every group, but only attributes of character scope, since
+ * `SBAttributeScopeCharacter` is zero. Functions taking a pointer to a filter accept `NULL` to
+ * select all attributes.
+ */
+typedef struct _SBAttributeFilter {
+    SBAttributeID attributeID;      /**< The attribute to select, or `SBAttributeIDNone`. */
+    SBAttributeGroup group;         /**< The group to select, or `SBAttributeGroupNone`. */
+    SBAttributeScope scope;         /**< The scope to select, or `SBAttributeScopeAny`. */
+} SBAttributeFilter;
 
 /**
  * A stored attribute item with its ID and associated value.

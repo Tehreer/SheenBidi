@@ -36,6 +36,13 @@ do {                                                    \
     SBAttributeItemSetValue(item, valuePtr, size);      \
 } while (0)
 
+/**
+ * Checks that a filter, which may be `NULL`, doesn't combine an attribute ID with a group.
+ */
+#define SBAttributeFilterIsValid(filter)                \
+    (!(filter) || (filter)->attributeID == SBAttributeIDNone \
+        || (filter)->group == SBAttributeGroupNone)
+
 #endif
 
 #endif
