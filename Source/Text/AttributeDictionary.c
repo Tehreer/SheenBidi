@@ -123,7 +123,7 @@ SB_INTERNAL void AttributeDictionaryPut(AttributeDictionaryRef dictionary,
             SBAttributeItem *item = SBAttributeListGetAt(list, itemIndex);
             const void *previousValue = SBAttributeItemGetValuePtr(item);
 
-            *unchanged = SBAttributeRegistryIsEqualAttribute(list->registry, attributeID,
+            *unchanged = SBAttributeRegistryIsEqualAttribute(list->registry,
                 previousValue, attributeValue);
         }
 
@@ -268,7 +268,7 @@ SB_INTERNAL SBBoolean AttributeDictionaryMatchAll(AttributeDictionaryRef diction
 
         /* Both items match the filter; verify they have the same ID and equal values */
         if (dictItem->attributeID != otherItem->attributeID ||
-            !SBAttributeRegistryIsEqualAttribute(registry, dictItem->attributeID,
+            !SBAttributeRegistryIsEqualAttribute(registry,
                 SBAttributeItemGetValuePtr(dictItem), SBAttributeItemGetValuePtr(otherItem))) {
             return SBFalse;
         }

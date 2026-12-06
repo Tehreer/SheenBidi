@@ -284,7 +284,7 @@ static bool verifyAttribute(AttributeManagerRef manager, size_t index,
         return expectedValue == AttributeValue::None;
     }
 
-    return SBAttributeRegistryIsEqualAttribute(manager->_registry, attributeID,
+    return SBAttributeRegistryIsEqualAttribute(manager->_registry,
         actualValue, &expectedValue);
 }
 

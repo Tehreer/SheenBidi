@@ -55,6 +55,7 @@ private:
     void testAttributeComplexScenarios();
     void testAttributeAnyFilter();
     void testAttributeListRetainRelease();
+    void testAttributeRegistry();
     void testParagraphUserInfoProvider();
     void testParagraphUserInfoInvalidation();
     void testParagraphUserInfoCopySharing();

@@ -66,7 +66,7 @@ SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger i
 
     ListReserveRange(&list->_list, index, 1);
     item = ListGetPtr(&list->_list, index);
-    SBAttributeItemSet(item, attributeID, retainedValue);
+    SBAttributeItemSet(item, attributeID, retainedValue, list->registry->valueSize);
 }
 
 SB_INTERNAL void SBAttributeListReplaceItemValue(SBAttributeListRef list, SBUInteger index,
@@ -80,7 +80,7 @@ SB_INTERNAL void SBAttributeListReplaceItemValue(SBAttributeListRef list, SBUInt
     retainedValue = SBAttributeRegistryRetainAttribute(list->registry, value);
 
     SBAttributeRegistryReleaseAttribute(list->registry, previousValue);
-    SBAttributeItemSetValue(item, retainedValue);
+    SBAttributeItemSetValue(item, retainedValue, list->registry->valueSize);
 }
 
 SB_INTERNAL void SBAttributeListRemoveItem(SBAttributeListRef list, SBUInteger index)

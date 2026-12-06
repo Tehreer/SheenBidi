@@ -871,7 +871,7 @@ SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringID(AttributeManager
             /* Check if the attribute value matches */
             if (subsequentValue) {
                 valuesMatched = SBAttributeRegistryIsEqualAttribute(registry,
-                    attributeID, initialValue, subsequentValue);
+                    initialValue, subsequentValue);
             }
 
             /* Stop if the value changes */

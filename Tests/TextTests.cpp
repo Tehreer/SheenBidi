@@ -221,6 +221,7 @@ void TextTests::run() {
     testAttributeComplexScenarios();
     testAttributeAnyFilter();
     testAttributeListRetainRelease();
+    testAttributeRegistry();
     testParagraphUserInfoProvider();
     testParagraphUserInfoInvalidation();
     testParagraphUserInfoCopySharing();
@@ -1699,6 +1700,50 @@ void TextTests::testAttributeListRetainRelease() {
 
     SBAttributeListRelease(retained);
     SBTextRelease(text);
+}
+
+void TextTests::testAttributeRegistry() {
+    const vector<SBAttributeInfo> attributes = {
+        {"zeta", 3, SBAttributeScopeParagraph},
+        {"alpha", 1, SBAttributeScopeCharacter},
+        {"mu", 2, SBAttributeScopeCharacter}
+    };
+    auto registry = SBAttributeRegistryCreate(attributes.data(), attributes.size(),
+        sizeof(void *), nullptr);
+    assert(registry != nullptr);
+
+    // Every name resolves to a distinct ID whose info matches the one passed in.
+    vector<SBAttributeID> ids;
+    for (const auto &attribute : attributes) {
+        auto id = SBAttributeRegistryGetAttributeID(registry, attribute.name);
+        assert(id != SBAttributeIDNone);
+        for (auto other : ids) {
+            assert(other != id);
+        }
+        ids.push_back(id);
+
+        SBAttributeInfo info = { nullptr, 0, 0 };
+        assert(SBAttributeRegistryGetAttributeInfo(registry, id, &info));
+        assert(strcmp(info.name, attribute.name) == 0);
+        assert(info.group == attribute.group);
+        assert(info.scope == attribute.scope);
+    }
+    assert(SBAttributeRegistryGetAttributeID(registry, "unknown") == SBAttributeIDNone);
+
+    // IDs not issued by the registry are rejected and leave the output untouched.
+    SBAttributeInfo info = { "untouched", 0, 0 };
+    assert(!SBAttributeRegistryGetAttributeInfo(registry, SBAttributeIDNone, &info));
+    assert(!SBAttributeRegistryGetAttributeInfo(registry, 1000, &info));
+    assert(strcmp(info.name, "untouched") == 0);
+
+    SBAttributeRegistryRelease(registry);
+
+    // An empty registry has no IDs.
+    auto emptyRegistry = SBAttributeRegistryCreate(nullptr, 0, sizeof(void *), nullptr);
+    assert(emptyRegistry != nullptr);
+    assert(SBAttributeRegistryGetAttributeID(emptyRegistry, "alpha") == SBAttributeIDNone);
+    assert(!SBAttributeRegistryGetAttributeInfo(emptyRegistry, 1, &info));
+    SBAttributeRegistryRelease(emptyRegistry);
 }
 
 void TextTests::testParagraphUserInfoProvider() {

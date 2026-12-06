@@ -26,23 +26,46 @@
 
 #include <Core/Object.h>
 
+/**
+ * An entry of the table that maps attribute names to their IDs, kept sorted by name.
+ */
+typedef struct _AttributeNameEntry {
+    const char *name;
+    SBAttributeID attributeID;
+} AttributeNameEntry;
+
 typedef struct _SBAttributeRegistry {
     ObjectBase _base;
-    SBAttributeInfo *attributeInfos;
+    SBAttributeInfo *attributeInfos;    /**< Infos in the caller's order; index is `ID - 1`. */
+    AttributeNameEntry *nameEntries;    /**< Name table sorted by name. */
     SBUInteger count;
     SBUInt8 valueSize;
     SBAttributeValueCallbacks _valueCallbacks;
 } SBAttributeRegistry;
 
+/**
+ * Retains an attribute value through the registry's value callbacks, if it has a retain function,
+ * returning the value to store.
+ */
 SB_INTERNAL const void *SBAttributeRegistryRetainAttribute(SBAttributeRegistryRef registry,
     const void *attributeValue);
 
+/**
+ * Releases an attribute value through the registry's value callbacks, if it has a release function.
+ */
 SB_INTERNAL void SBAttributeRegistryReleaseAttribute(SBAttributeRegistryRef registry,
     const void *attributeValue);
 
+/**
+ * Compares two attribute values through the registry's value callbacks, falling back to comparing
+ * `valueSize` bytes.
+ */
 SB_INTERNAL SBBoolean SBAttributeRegistryIsEqualAttribute(SBAttributeRegistryRef registry,
-    SBAttributeID attributeID, const void *first, const void *second);
+    const void *first, const void *second);
 
+/**
+ * Returns the stored info of an attribute, or `NULL` if the ID does not exist in the registry.
+ */
 SB_INTERNAL const SBAttributeInfo *SBAttributeRegistryGetInfoReference(
     SBAttributeRegistryRef registry, SBAttributeID attributeID);
 

@@ -24,32 +24,17 @@
 #include <string.h>
 #include <SheenBidi/SBAttributeInfo.h>
 
-#define SBAttributeIDMake(index, size)                  \
-    ((((SBUInt32)((index) + 1)) << 8) | ((SBUInt32)(size) & 0xFF))
-
-#define SBAttributeIDGetSize(id)                        \
-    ((SBUInt8)((id) & 0xFF))
-
-#define SBAttributeIDGetIndex(id)                       \
-    ((SBUInt32)(((id) >> 8) - 1))
-
-#define SBAttributeIDIsValid(id)                        \
-    ((id) != SBAttributeIDNone)
-
 #define SBAttributeItemGetValuePtr(item)                \
     ((void *)(&(item)->attributeID + 1))
 
-#define SBAttributeItemSetValue(item, valuePtr)         \
-    memcpy(SBAttributeItemGetValuePtr(item), valuePtr, SBAttributeIDGetSize((item)->attributeID))
+#define SBAttributeItemSetValue(item, valuePtr, size)   \
+    memcpy(SBAttributeItemGetValuePtr(item), valuePtr, size)
 
-#define SBAttributeItemSet(item, id, valuePtr)          \
+#define SBAttributeItemSet(item, id, valuePtr, size)    \
 do {                                                    \
     (item)->attributeID = (id);                         \
-    SBAttributeItemSetValue(item, valuePtr);            \
+    SBAttributeItemSetValue(item, valuePtr, size);      \
 } while (0)
-
-#define SBAttributeItemIsEqualValue(id, first, second)  \
-    (memcmp(first, second, SBAttributeIDGetSize(id)) == 0)
 
 #endif
 
