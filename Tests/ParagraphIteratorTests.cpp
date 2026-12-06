@@ -226,9 +226,8 @@ void ParagraphIteratorTests::testUserInfo() {
     };
 
     auto config = SBTextConfigCreate();
-    SBParagraphUserInfoCallbacks callbacks = { retain, release };
-    SBTextConfigSetParagraphUserInfoCallbacks(config, &callbacks);
-    SBTextConfigSetParagraphUserInfoProvider(config, provider, &tagCounter);
+    SBParagraphUserInfoProtocol protocol = { provider, retain, release };
+    SBTextConfigSetParagraphUserInfoProtocol(config, &protocol, &tagCounter);
 
     auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
     string content = "First\nSecond\nThird";

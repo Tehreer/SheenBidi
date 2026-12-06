@@ -45,10 +45,10 @@ SBTextConfigRef SBTextConfigCreate(void)
     if (config) {
         config->attributeRegistry = NULL;
         config->baseLevel = SBLevelDefaultLTR;
-        config->userInfoCallbacks.retain = NULL;
-        config->userInfoCallbacks.release = NULL;
-        config->userInfoProvider = NULL;
-        config->userInfoProviderContext = NULL;
+        config->userInfoProtocol.provide = NULL;
+        config->userInfoProtocol.retain = NULL;
+        config->userInfoProtocol.release = NULL;
+        config->userInfoContext = NULL;
     }
 
     return config;
@@ -72,22 +72,18 @@ void SBTextConfigSetBaseLevel(SBTextConfigRef config, SBLevel baseLevel)
     config->baseLevel = baseLevel;
 }
 
-void SBTextConfigSetParagraphUserInfoCallbacks(SBTextConfigRef config,
-    const SBParagraphUserInfoCallbacks *callbacks)
+void SBTextConfigSetParagraphUserInfoProtocol(SBTextConfigRef config,
+    const SBParagraphUserInfoProtocol *protocol, void *context)
 {
-    if (callbacks) {
-        config->userInfoCallbacks = *callbacks;
+    if (protocol) {
+        config->userInfoProtocol = *protocol;
     } else {
-        config->userInfoCallbacks.retain = NULL;
-        config->userInfoCallbacks.release = NULL;
+        config->userInfoProtocol.provide = NULL;
+        config->userInfoProtocol.retain = NULL;
+        config->userInfoProtocol.release = NULL;
     }
-}
 
-void SBTextConfigSetParagraphUserInfoProvider(SBTextConfigRef config,
-    SBParagraphUserInfoProviderCallback provider, void *context)
-{
-    config->userInfoProvider = provider;
-    config->userInfoProviderContext = context;
+    config->userInfoContext = context;
 }
 
 SBTextConfigRef SBTextConfigRetain(SBTextConfigRef config)

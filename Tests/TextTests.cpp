@@ -1925,9 +1925,8 @@ void TextTests::testParagraphUserInfoProvider() {
     };
 
     auto config = SBTextConfigCreate();
-    SBParagraphUserInfoCallbacks callbacks = { retain, release };
-    SBTextConfigSetParagraphUserInfoCallbacks(config, &callbacks);
-    SBTextConfigSetParagraphUserInfoProvider(config, provider, &state);
+    SBParagraphUserInfoProtocol protocol = { provider, retain, release };
+    SBTextConfigSetParagraphUserInfoProtocol(config, &protocol, &state);
 
     auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
     assert(text != nullptr);
@@ -1962,8 +1961,11 @@ void TextTests::testParagraphUserInfoProvider() {
     // A provider that returns NULL leaves the paragraph's userInfo unset, without crashing later
     // queries.
     auto optOutConfig = SBTextConfigCreate();
-    SBTextConfigSetParagraphUserInfoProvider(optOutConfig, [](SBTextRef, SBUInteger, SBUInteger,
-        void *) -> const void * { return nullptr; }, nullptr);
+    SBParagraphUserInfoProtocol optOutProtocol = {
+        [](SBTextRef, SBUInteger, SBUInteger, void *) -> const void * { return nullptr; },
+        nullptr, nullptr
+    };
+    SBTextConfigSetParagraphUserInfoProtocol(optOutConfig, &optOutProtocol, nullptr);
 
     auto optOutText = SBTextCreateMutable(SBStringEncodingUTF8, optOutConfig);
     SBTextAppendCodeUnits(optOutText, content, 34);
@@ -2004,9 +2006,8 @@ void TextTests::testParagraphUserInfoInvalidation() {
     };
 
     auto config = SBTextConfigCreate();
-    SBParagraphUserInfoCallbacks callbacks = { retain, release };
-    SBTextConfigSetParagraphUserInfoCallbacks(config, &callbacks);
-    SBTextConfigSetParagraphUserInfoProvider(config, provider, &state);
+    SBParagraphUserInfoProtocol protocol = { provider, retain, release };
+    SBTextConfigSetParagraphUserInfoProtocol(config, &protocol, &state);
     SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry);
 
     // Editing inside one paragraph regenerates only that paragraph; an untouched paragraph keeps
@@ -2125,9 +2126,8 @@ void TextTests::testParagraphUserInfoCopySharing() {
     };
 
     auto config = SBTextConfigCreate();
-    SBParagraphUserInfoCallbacks callbacks = { retain, release };
-    SBTextConfigSetParagraphUserInfoCallbacks(config, &callbacks);
-    SBTextConfigSetParagraphUserInfoProvider(config, provider, &state);
+    SBParagraphUserInfoProtocol protocol = { provider, retain, release };
+    SBTextConfigSetParagraphUserInfoProtocol(config, &protocol, &state);
 
     auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
     assert(text != nullptr);
@@ -2185,9 +2185,8 @@ void TextTests::testParagraphUserInfoLifecycle() {
     };
 
     auto config = SBTextConfigCreate();
-    SBParagraphUserInfoCallbacks callbacks = { retain, release };
-    SBTextConfigSetParagraphUserInfoCallbacks(config, &callbacks);
-    SBTextConfigSetParagraphUserInfoProvider(config, provider, &state);
+    SBParagraphUserInfoProtocol protocol = { provider, retain, release };
+    SBTextConfigSetParagraphUserInfoProtocol(config, &protocol, &state);
 
     auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
     assert(text != nullptr);

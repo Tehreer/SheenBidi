@@ -51,8 +51,7 @@ typedef struct _SBText {
  */
 SB_INTERNAL SBMutableTextRef SBTextCreateMutableWithParameters(SBStringEncoding encoding,
     SBAttributeRegistryRef attributeRegistry, SBLevel baseLevel,
-    const SBParagraphUserInfoCallbacks *userInfoCallbacks,
-    SBParagraphUserInfoProviderCallback userInfoProvider, void *userInfoProviderContext);
+    const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext);
 
 #endif
 

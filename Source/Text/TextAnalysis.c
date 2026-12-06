@@ -70,8 +70,8 @@ static void FinalizeTextParagraph(TextAnalysisRef analysis, TextParagraphRef par
     }
 
     if (paragraph->userInfo) {
-        if (analysis->userInfoCallbacks.release) {
-            analysis->userInfoCallbacks.release(paragraph->userInfo);
+        if (analysis->userInfoProtocol.release) {
+            analysis->userInfoProtocol.release(paragraph->userInfo);
         }
         paragraph->userInfo = NULL;
     }
@@ -80,19 +80,19 @@ static void FinalizeTextParagraph(TextAnalysisRef analysis, TextParagraphRef par
 }
 
 /**
- * Invokes the registered provider callback for a paragraph whose userInfo is NULL, storing
+ * Invokes the registered provide function for a paragraph whose userInfo is NULL, storing
  * (and retaining) whatever it returns. No-op if the paragraph already has a userInfo, or if no
  * provider is registered.
  */
 static void ProvideParagraphUserInfoIfNeeded(TextAnalysisRef analysis, TextParagraphRef paragraph)
 {
-    if (!paragraph->userInfo && analysis->userInfoProvider) {
-        const void *provided = analysis->userInfoProvider(analysis->ownerText,
-            paragraph->index, paragraph->length, analysis->userInfoProviderContext);
+    if (!paragraph->userInfo && analysis->userInfoProtocol.provide) {
+        const void *provided = analysis->userInfoProtocol.provide(analysis->ownerText,
+            paragraph->index, paragraph->length, analysis->userInfoContext);
 
         if (provided) {
-            if (analysis->userInfoCallbacks.retain) {
-                provided = analysis->userInfoCallbacks.retain(provided);
+            if (analysis->userInfoProtocol.retain) {
+                provided = analysis->userInfoProtocol.retain(provided);
             }
             paragraph->userInfo = provided;
         }
@@ -509,8 +509,8 @@ SB_INTERNAL void TextAnalysisInvalidateParagraphUserInfo(TextAnalysisRef analysi
         TextParagraphRef paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
 
         if (paragraph->userInfo) {
-            if (analysis->userInfoCallbacks.release) {
-                analysis->userInfoCallbacks.release(paragraph->userInfo);
+            if (analysis->userInfoProtocol.release) {
+                analysis->userInfoProtocol.release(paragraph->userInfo);
             }
             paragraph->userInfo = NULL;
         }
@@ -531,22 +531,21 @@ SB_INTERNAL void TextAnalysisSetUserInfoDeferred(TextAnalysisRef analysis, SBBoo
  * ========================================================================= */
 
 SB_INTERNAL void TextAnalysisInitialize(TextAnalysisRef analysis, SBTextRef ownerText,
-    SBLevel baseLevel, const SBParagraphUserInfoCallbacks *userInfoCallbacks,
-    SBParagraphUserInfoProviderCallback userInfoProvider, void *userInfoProviderContext)
+    SBLevel baseLevel, const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext)
 {
     analysis->ownerText = ownerText;
     analysis->baseLevel = baseLevel;
     analysis->scriptLocator = SBScriptLocatorCreate();
 
-    if (userInfoCallbacks) {
-        analysis->userInfoCallbacks = *userInfoCallbacks;
+    if (userInfoProtocol) {
+        analysis->userInfoProtocol = *userInfoProtocol;
     } else {
-        analysis->userInfoCallbacks.retain = NULL;
-        analysis->userInfoCallbacks.release = NULL;
+        analysis->userInfoProtocol.provide = NULL;
+        analysis->userInfoProtocol.retain = NULL;
+        analysis->userInfoProtocol.release = NULL;
     }
 
-    analysis->userInfoProvider = userInfoProvider;
-    analysis->userInfoProviderContext = userInfoProviderContext;
+    analysis->userInfoContext = userInfoContext;
     analysis->isUserInfoDeferred = SBFalse;
 
     ListInitialize(&analysis->paragraphs, sizeof(TextParagraph));
@@ -583,8 +582,9 @@ SB_INTERNAL void TextAnalysisCopyParagraphs(TextAnalysisRef analysis, const Text
             destParagraph->bidiParagraph = SBParagraphRetain(sourceParagraph->bidiParagraph);
 
             destParagraph->userInfo = sourceParagraph->userInfo;
-            if (destParagraph->userInfo && analysis->userInfoCallbacks.retain) {
-                destParagraph->userInfo = analysis->userInfoCallbacks.retain(destParagraph->userInfo);
+            if (destParagraph->userInfo && analysis->userInfoProtocol.retain) {
+                destParagraph->userInfo = analysis->userInfoProtocol.retain(
+                    destParagraph->userInfo);
             }
 
             ListReserveRange(&destParagraph->scripts, 0, scriptCount);

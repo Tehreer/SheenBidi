@@ -53,9 +53,8 @@ typedef struct _TextAnalysis {
     SBLevel baseLevel;
     SBScriptLocatorRef scriptLocator;
     LIST(TextParagraph) paragraphs;
-    SBParagraphUserInfoCallbacks userInfoCallbacks;
-    SBParagraphUserInfoProviderCallback userInfoProvider;
-    void *userInfoProviderContext;
+    SBParagraphUserInfoProtocol userInfoProtocol;
+    void *userInfoContext;
     SBBoolean isUserInfoDeferred;
 } TextAnalysis, *TextAnalysisRef;
 
@@ -63,8 +62,7 @@ typedef struct _TextAnalysis {
  * Initializes an empty text analysis with the given base paragraph level.
  */
 SB_INTERNAL void TextAnalysisInitialize(TextAnalysisRef analysis, SBTextRef ownerText,
-    SBLevel baseLevel, const SBParagraphUserInfoCallbacks *userInfoCallbacks,
-    SBParagraphUserInfoProviderCallback userInfoProvider, void *userInfoProviderContext);
+    SBLevel baseLevel, const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext);
 
 /**
  * Replaces an already-initialized text analysis's paragraphs with a deep copy of another
@@ -119,7 +117,7 @@ SB_INTERNAL void TextAnalysisGetCodeUnitParagraphInfo(TextAnalysisRef analysis, 
 
 /**
  * Releases and clears the userInfo of every paragraph intersecting the given code-unit range, then
- * gives the registered provider callback (if any) a chance to supply a replacement for each one.
+ * gives the registered provide function (if any) a chance to supply a replacement for each one.
  * Used when an attribute change invalidates paragraphs without re-segmenting them.
  */
 SB_INTERNAL void TextAnalysisInvalidateParagraphUserInfo(TextAnalysisRef analysis, SBUInteger index,

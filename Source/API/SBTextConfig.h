@@ -30,9 +30,8 @@ typedef struct _SBTextConfig {
     ObjectBase _base;
     SBAttributeRegistryRef attributeRegistry;
     SBLevel baseLevel;
-    SBParagraphUserInfoCallbacks userInfoCallbacks;
-    SBParagraphUserInfoProviderCallback userInfoProvider;
-    void *userInfoProviderContext;
+    SBParagraphUserInfoProtocol userInfoProtocol;
+    void *userInfoContext;
 } SBTextConfig;
 
 #endif

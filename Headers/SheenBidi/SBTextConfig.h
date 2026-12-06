@@ -31,63 +31,62 @@ SB_EXTERN_C_BEGIN
 typedef struct _SBTextConfig *SBTextConfigRef;
 
 /**
- * Callback function to retain a paragraph's userInfo value.
+ * Function type for supplying the user info of a paragraph whose user info is unset, either because
+ * the paragraph is new or because an edit invalidated it.
  *
- * @param userInfo
- *      Pointer to the userInfo value to retain.
- * @return
- *      Pointer to the retained userInfo value.
- */
-typedef const void *(*SBParagraphUserInfoRetainCallback)(const void *userInfo);
-
-/**
- * Callback function to release a paragraph's userInfo value.
- *
- * @param userInfo
- *      Pointer to the userInfo value to release.
- */
-typedef void (*SBParagraphUserInfoReleaseCallback)(const void *userInfo);
-
-/**
- * Lifecycle callbacks for paragraph userInfo management.
- */
-typedef struct _SBParagraphUserInfoCallbacks {
-    /**
-     * Value retention function (optional). If `NULL`, values are stored as-is without
-     * modification.
-     */
-    SBParagraphUserInfoRetainCallback retain;
-    /**
-     * Value release function (optional). If `NULL`, no cleanup is performed when a paragraph's
-     * userInfo is cleared.
-     */
-    SBParagraphUserInfoReleaseCallback release;
-} SBParagraphUserInfoCallbacks;
-
-/**
- * Callback invoked immediately whenever a paragraph's userInfo becomes `NULL` (freshly
- * (re)segmented by an edit, or invalidated by an attribute change), so the consumer can (re)shape
- * it and hand back a replacement value without needing to separately scan for invalidated
- * paragraphs.
+ * Within a batch of edits, it is called once per paragraph when the batch ends, after the paragraph
+ * is analyzed.
  *
  * @param text
- *      The text the paragraph belongs to (borrowed; read-only for the duration of the callback).
- *      Only the passed `[index, length)` paragraph is guaranteed fully analyzed at this point;
- *      others may not be if this fires while flushing a batch of edits.
- * @param index
- *      Start index (in code units) of the paragraph needing userInfo.
- * @param length
- *      Length (in code units) of the paragraph.
+ *      The text owning the paragraph. It must not be modified by this function.
+ * @param paragraphOffset
+ *      The index to the first code unit of the paragraph.
+ * @param paragraphLength
+ *      The number of code units covering the length of the paragraph.
  * @param context
- *      The context pointer supplied to `SBTextConfigSetParagraphUserInfoProvider`.
+ *      The context pointer given to `SBTextConfigSetParagraphUserInfoProtocol`.
  * @return
- *      The value to store (retained via the registered retain callback, if any).
- *
- * @warning
- *      Must not mutate the `text` it receives.
+ *      The user info to store, passed through `retain` if the protocol has one.
  */
-typedef const void *(*SBParagraphUserInfoProviderCallback)(SBTextRef text, SBUInteger index,
-    SBUInteger length, void *context);
+typedef const void *(*SBParagraphUserInfoProvideFunc)(SBTextRef text,
+    SBUInteger paragraphOffset, SBUInteger paragraphLength, void *context);
+
+/**
+ * Function type for retaining the user info of a paragraph before it is stored.
+ *
+ * @param userInfo
+ *      The user info to retain.
+ * @return
+ *      The user info to store.
+ */
+typedef const void *(*SBParagraphUserInfoRetainFunc)(const void *userInfo);
+
+/**
+ * Function type for releasing the user info of a paragraph that is no longer stored.
+ *
+ * @param userInfo
+ *      The user info to release.
+ */
+typedef void (*SBParagraphUserInfoReleaseFunc)(const void *userInfo);
+
+/**
+ * Set of functions managing the user info of paragraphs. All are optional.
+ */
+typedef struct _SBParagraphUserInfoProtocol {
+    /**
+     * Supplies the user info of a paragraph whose user info is unset. If `NULL`, the user info of
+     * paragraphs stays unset.
+     */
+    SBParagraphUserInfoProvideFunc provide;
+    /**
+     * Retains a user info before it is stored. If `NULL`, user infos are stored as they are.
+     */
+    SBParagraphUserInfoRetainFunc retain;
+    /**
+     * Releases a user info that is no longer stored. If `NULL`, nothing is done.
+     */
+    SBParagraphUserInfoReleaseFunc release;
+} SBParagraphUserInfoProtocol;
 
 /**
  * Creates an empty text config instance.
@@ -123,34 +122,20 @@ SB_PUBLIC void SBTextConfigSetAttributeRegistry(SBTextConfigRef config,
 SB_PUBLIC void SBTextConfigSetBaseLevel(SBTextConfigRef config, SBLevel baseLevel);
 
 /**
- * Sets the lifecycle callbacks used to manage each paragraph's userInfo pointer for any text
- * created with this config.
+ * Sets the functions managing the user info of paragraphs, for any text created with this config.
+ *
+ * The functions are fixed when a text is created, so that no paragraph of the text goes without
+ * user info. There is no way to change them on an existing text.
  *
  * @param config
  *      The text config object.
- * @param callbacks
- *      Pointer to an `SBParagraphUserInfoCallbacks` structure defining the retain/release
- *      callbacks; copied by value. Can be `NULL`, in which case userInfo values are stored as-is
- *      with no lifecycle management.
- */
-SB_PUBLIC void SBTextConfigSetParagraphUserInfoCallbacks(SBTextConfigRef config,
-    const SBParagraphUserInfoCallbacks *callbacks);
-
-/**
- * Sets the callback used to (re)populate paragraph userInfo automatically whenever it's
- * invalidated, for any text created with this config. Fixed at creation so that no paragraph can
- * ever go un-provided by having a provider registered only after some edits have already
- * happened. There is no way to change the provider on an existing text.
- *
- * @param config
- *      The text config object.
- * @param provider
- *      Callback to invoke, or `NULL` to leave every paragraph's userInfo unset.
+ * @param protocol
+ *      The functions to use; copied. Can be `NULL` to leave the user info of paragraphs unset.
  * @param context
- *      Opaque pointer passed back to the callback unchanged.
+ *      A context pointer passed to the `provide` function of `protocol`.
  */
-SB_PUBLIC void SBTextConfigSetParagraphUserInfoProvider(SBTextConfigRef config,
-    SBParagraphUserInfoProviderCallback provider, void *context);
+SB_PUBLIC void SBTextConfigSetParagraphUserInfoProtocol(SBTextConfigRef config,
+    const SBParagraphUserInfoProtocol *protocol, void *context);
 
 /**
  * Increments the reference count of a text config object.
