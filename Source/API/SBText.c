@@ -24,6 +24,7 @@
 #include <API/SBAttributeInfo.h>
 #include <API/SBAttributeList.h>
 #include <API/SBAttributeRegistry.h>
+#include <API/SBLine.h>
 #include <API/SBParagraph.h>
 #include <API/SBTextConfig.h>
 #include <API/SBTextIterators.h>
@@ -513,6 +514,100 @@ void SBTextGetAttributes(SBTextRef text, SBUInteger index,
     }
 
     SetEffectiveRange(rangeStart, rangeEnd, effectiveOffset, effectiveLength);
+}
+
+void SBTextEnumerateVisualRuns(SBTextRef text, SBUInteger lineOffset, SBUInteger lineLength,
+    SBTextVisualRunFunc func, void *info)
+{
+    TextAnalysisRef analysis = (TextAnalysisRef)&text->analysis;
+    SBUInteger textLength = text->buffer.codeUnits.count;
+    SBUInteger startIndex;
+    SBUInteger endIndex;
+    SBUInteger paragraphIndex;
+    TextParagraphRef paragraph;
+    SBBoolean forwardMode;
+
+    /* The range MUST be valid and the text MUST NOT be in a batch of edits. */
+    SBAssert(lineOffset <= textLength && lineLength <= textLength - lineOffset
+        && !text->isEditing);
+
+    if (lineOffset >= textLength || lineLength == 0) {
+        return;
+    }
+    if (lineLength > textLength - lineOffset) {
+        lineLength = textLength - lineOffset;
+    }
+
+    startIndex = lineOffset;
+    endIndex = lineOffset + lineLength;
+
+    /* The first paragraph of the range decides the order in which paragraph parts are visited */
+    paragraph = GetCodeUnitParagraph(text, startIndex, &paragraphIndex);
+    forwardMode = (paragraph->bidiParagraph->baseLevel & 1) == 0;
+
+    if (!forwardMode && (paragraph->index + paragraph->length) < endIndex) {
+        /* Start from the last paragraph of the range */
+        paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, endIndex - 1);
+    }
+
+    while (startIndex < endIndex) {
+        SBUInteger paragraphStart;
+        SBUInteger paragraphEnd;
+        SBParagraphRef bidiParagraph;
+        SBLineRef line;
+        SBBoolean shouldContinue;
+        SBUInteger runIndex;
+
+        paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
+        bidiParagraph = paragraph->bidiParagraph;
+
+        /* Clip the paragraph to the line */
+        paragraphStart = paragraph->index;
+        paragraphEnd = paragraphStart + paragraph->length;
+
+        if (paragraphStart < startIndex) {
+            paragraphStart = startIndex;
+        }
+        if (paragraphEnd > endIndex) {
+            paragraphEnd = endIndex;
+        }
+
+        /* Treat the paragraph part as a line of its own */
+        line = SBLineCreate(
+            BidiTypesBufferGetPtr((BidiTypesBufferRef)&text->bidiTypes, paragraphStart),
+            &bidiParagraph->fixedLevels[paragraphStart - paragraph->index],
+            bidiParagraph->baseLevel, bidiParagraph->stringEncoding,
+            paragraphStart, paragraphEnd - paragraphStart);
+
+        if (!line) {
+            return;
+        }
+
+        shouldContinue = SBTrue;
+
+        for (runIndex = 0; runIndex < line->runCount; runIndex++) {
+            shouldContinue = func(&line->fixedRuns[runIndex], info);
+
+            if (!shouldContinue) {
+                break;
+            }
+        }
+
+        SBLineRelease(line);
+
+        if (!shouldContinue) {
+            return;
+        }
+
+        /* Move to the next paragraph part in the visiting order */
+        if (forwardMode) {
+            startIndex = paragraphEnd;
+            paragraphIndex += 1;
+        } else {
+            endIndex = paragraphStart;
+            paragraphIndex -= 1;
+        }
+    }
 }
 
 SBParagraphIteratorRef SBTextCreateParagraphIterator(SBTextRef text)

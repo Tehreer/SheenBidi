@@ -24,6 +24,7 @@
 #include <SheenBidi/SBBase.h>
 #include <SheenBidi/SBBidiType.h>
 #include <SheenBidi/SBCodepointSequence.h>
+#include <SheenBidi/SBRun.h>
 #include <SheenBidi/SBScript.h>
 #include <SheenBidi/SBTextConfig.h>
 #include <SheenBidi/SBTextIterators.h>
@@ -47,6 +48,19 @@ enum {
  * A type to represent a combination of `SBTextRunBoundary...` constants.
  */
 typedef SBUInt8 SBTextRunBoundary;
+
+/**
+ * Function type for receiving one run during `SBTextEnumerateVisualRuns`.
+ *
+ * @param run
+ *      The run: its offset and length in code units, and its resolved level after Rules L1-L2. It
+ *      is valid only during the call.
+ * @param info
+ *      The context pointer given to `SBTextEnumerateVisualRuns`.
+ * @return
+ *      `SBTrue` to continue with the next run, or `SBFalse` to stop the enumeration.
+ */
+typedef SBBoolean (*SBTextVisualRunFunc)(const SBRun *run, void *info);
 
 /* ----------------------------------
  * Creation
@@ -411,6 +425,30 @@ SB_PUBLIC const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index
 SB_PUBLIC void SBTextGetAttributes(SBTextRef text, SBUInteger index,
     const SBAttributeFilter *attributeFilter, SBAttributeListRef attributeList,
     SBUInteger *effectiveOffset, SBUInteger *effectiveLength);
+
+/**
+ * Calls a function for each run of a line in visual order, after applying Rules L1-L2 of the
+ * Unicode Bidirectional Algorithm.
+ *
+ * If the range spans several paragraphs, each paragraph's part is treated as its own line. The
+ * parts are visited in logical order if the first paragraph of the range is left-to-right, and in
+ * reverse order if it is right-to-left.
+ *
+ * @param text
+ *      The text containing the line. It must not be in a batch of edits, and must not be modified
+ *      by `func`.
+ * @param lineOffset
+ *      The index to the first code unit of the line.
+ * @param lineLength
+ *      The number of code units covering the length of the line.
+ * @param func
+ *      The function to call for each run, in visual order, until it returns `SBFalse` or the runs
+ *      are exhausted.
+ * @param info
+ *      A context pointer passed to `func`.
+ */
+SB_PUBLIC void SBTextEnumerateVisualRuns(SBTextRef text, SBUInteger lineOffset,
+    SBUInteger lineLength, SBTextVisualRunFunc func, void *info);
 
 /* ----------------------------------
  * Iterators

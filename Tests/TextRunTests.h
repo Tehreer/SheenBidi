@@ -39,6 +39,10 @@ private:
     void testRunsInEditingBatch();
     void testProviderQueriesText();
     void testPointGetters();
+    void testVisualRuns();
+    void testVisualRunsPartialRange();
+    void testVisualRunsEarlyStop();
+    void testVisualRunsWithQueries();
 };
 
 }

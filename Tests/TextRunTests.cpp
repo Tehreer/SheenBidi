@@ -23,6 +23,7 @@
 #include <SheenBidi/SBAttributeInfo.h>
 #include <SheenBidi/SBAttributeList.h>
 #include <SheenBidi/SBAttributeRegistry.h>
+#include <SheenBidi/SBRun.h>
 #include <SheenBidi/SBScript.h>
 #include <SheenBidi/SBText.h>
 #include <SheenBidi/SBTextConfig.h>
@@ -84,6 +85,16 @@ struct UniformRun {
     bool operator==(const UniformRun &other) const {
         return offset == other.offset && length == other.length && level == other.level
             && script == other.script && typeface == other.typeface;
+    }
+};
+
+struct VisualRun {
+    SBUInteger offset;
+    SBUInteger length;
+    SBLevel level;
+
+    bool operator==(const VisualRun &other) const {
+        return offset == other.offset && length == other.length && level == other.level;
     }
 };
 
@@ -236,6 +247,22 @@ vector<UniformRun> collectUniformRuns(SBTextRef text, const SBAttributeFilter *f
     return collectUniformRuns(text, 0, SBTextGetCodeUnitCount(text), filter);
 }
 
+SBBoolean appendVisualRun(const SBRun *run, void *info) {
+    auto runs = static_cast<vector<VisualRun> *>(info);
+    runs->push_back({run->offset, run->length, run->level});
+    return SBTrue;
+}
+
+vector<VisualRun> collectVisualRuns(SBTextRef text, SBUInteger offset, SBUInteger length) {
+    vector<VisualRun> runs;
+    SBTextEnumerateVisualRuns(text, offset, length, appendVisualRun, &runs);
+    return runs;
+}
+
+vector<VisualRun> collectVisualRuns(SBTextRef text) {
+    return collectVisualRuns(text, 0, SBTextGetCodeUnitCount(text));
+}
+
 }
 
 void TextRunTests::run() {
@@ -251,6 +278,10 @@ void TextRunTests::run() {
     testRunsInEditingBatch();
     testProviderQueriesText();
     testPointGetters();
+    testVisualRuns();
+    testVisualRunsPartialRange();
+    testVisualRunsEarlyStop();
+    testVisualRunsWithQueries();
 }
 
 void TextRunTests::testParagraphs() {
@@ -883,6 +914,190 @@ void TextRunTests::testPointGetters() {
     assert(SBTextGetScriptAtIndex(text, 1) == SBScriptHEBR);
     assert(SBTextGetScriptAtIndex(text, 5) == SBScriptDEVA);
 
+    SBTextRelease(text);
+}
+
+void TextRunTests::testVisualRuns() {
+    {
+        auto text = createText16(u"");
+        assert(collectVisualRuns(text).empty());
+        SBTextRelease(text);
+    }
+    {
+        auto text = createText16(u"Hello");
+        assert((collectVisualRuns(text) == vector<VisualRun>{{0, 5, 0}}));
+        SBTextRelease(text);
+    }
+    {
+        auto text = createText16(u"عدل");
+        assert((collectVisualRuns(text) == vector<VisualRun>{{0, 3, 1}}));
+        SBTextRelease(text);
+    }
+    {
+        auto text = createText16(u"ABابCD");
+        assert((collectVisualRuns(text) == vector<VisualRun>{{0, 2, 0}, {2, 2, 1}, {4, 2, 0}}));
+        SBTextRelease(text);
+    }
+    {
+        auto text = createText16(u"Aا1بB");
+        assert((collectVisualRuns(text) == vector<VisualRun>{
+            {0, 1, 0}, {3, 1, 1}, {2, 1, 2}, {1, 1, 1}, {4, 1, 0}
+        }));
+        SBTextRelease(text);
+    }
+    {
+        auto text = createText16(u"ABאב12اب");
+        assert((collectVisualRuns(text) == vector<VisualRun>{
+            {0, 2, 0}, {6, 2, 1}, {4, 2, 2}, {2, 2, 1}
+        }));
+        SBTextRelease(text);
+    }
+    {
+        auto text = createText16(u"A");
+        assert((collectVisualRuns(text) == vector<VisualRun>{{0, 1, 0}}));
+        SBTextRelease(text);
+    }
+    {
+        auto text = createText16(u"123");
+        assert((collectVisualRuns(text) == vector<VisualRun>{{0, 3, 0}}));
+        SBTextRelease(text);
+    }
+    // An empty line visits nothing.
+    {
+        auto text = createText16(u"ABC");
+        assert(collectVisualRuns(text, 1, 0).empty());
+        SBTextRelease(text);
+    }
+}
+
+void TextRunTests::testVisualRunsPartialRange() {
+    auto text = createText16(u"AB\nאב\n12\nاب\n");
+
+    // Starting in a left-to-right paragraph: paragraph parts in logical order.
+    assert((collectVisualRuns(text, 1, 6) == vector<VisualRun>{
+        {1, 2, 0}, {3, 3, 1}, {6, 1, 0}
+    }));
+
+    // Starting in a right-to-left paragraph: paragraph parts from last to first.
+    assert((collectVisualRuns(text, 3, 6) == vector<VisualRun>{
+        {6, 3, 0}, {3, 3, 1}
+    }));
+    assert((collectVisualRuns(text, 4, 6) == vector<VisualRun>{
+        {9, 1, 1}, {6, 3, 0}, {4, 2, 1}
+    }));
+
+    SBTextRelease(text);
+}
+
+void TextRunTests::testVisualRunsEarlyStop() {
+    struct StopState {
+        size_t limit;
+        vector<VisualRun> runs;
+    };
+
+    auto stopAfterLimit = [](const SBRun *run, void *info) -> SBBoolean {
+        auto state = static_cast<StopState *>(info);
+        state->runs.push_back({run->offset, run->length, run->level});
+        return state->runs.size() < state->limit ? SBTrue : SBFalse;
+    };
+
+    auto text = createText16(u"AB\nאב\n12\nاب\n");
+
+    // Stopping inside the first paragraph part.
+    {
+        auto mixed = createText16(u"Aا1بB");
+        StopState state = { 2, {} };
+
+        SBTextEnumerateVisualRuns(mixed, 0, 5, stopAfterLimit, &state);
+        assert((state.runs == vector<VisualRun>{{0, 1, 0}, {3, 1, 1}}));
+
+        SBTextRelease(mixed);
+    }
+
+    // Stopping on the first run of a later paragraph part.
+    {
+        StopState state = { 2, {} };
+
+        SBTextEnumerateVisualRuns(text, 4, 6, stopAfterLimit, &state);
+        assert((state.runs == vector<VisualRun>{{9, 1, 1}, {6, 3, 0}}));
+    }
+
+    // Stopping immediately.
+    {
+        StopState state = { 1, {} };
+
+        SBTextEnumerateVisualRuns(text, 0, 12, stopAfterLimit, &state);
+        assert((state.runs == vector<VisualRun>{{0, 3, 0}}));
+    }
+
+    // Never stopping visits every run.
+    {
+        StopState state = { 100, {} };
+
+        SBTextEnumerateVisualRuns(text, 0, 12, stopAfterLimit, &state);
+        assert(state.runs.size() == 4);
+    }
+
+    SBTextRelease(text);
+}
+
+void TextRunTests::testVisualRunsWithQueries() {
+    // Splitting each visual run into shaping runs from inside the function.
+    struct ShapingState {
+        SBTextRef text;
+        const SBAttributeFilter *filter;
+        SBAttributeListRef attributes;
+        vector<UniformRun> pieces;
+    };
+
+    const char16_t codeUnits[] = {
+        u'H', u'e', u'l', u'l', u'o', u' ',
+        0x05E9, 0x05DC, 0x05D5, 0x05DD,
+        u' ', u'w', u'o', u'r', u'l', u'd'
+    };
+    auto text = createText16(u16string(codeUnits, 16), SBLevelDefaultLTR, true);
+    auto registry = SBTextGetAttributeRegistry(text);
+    auto typeface = SBAttributeRegistryGetAttributeID(registry, AttributeName::Typeface);
+
+    SBTextSetAttribute(text, 0, 8, typeface, &Typeface::Serif);
+    SBTextSetAttribute(text, 8, 8, typeface, &Typeface::SansSerif);
+
+    SBAttributeFilter filter = { typeface, SBAttributeGroupNone, SBAttributeScopeAny };
+    ShapingState state = { text, &filter, SBAttributeListCreate(), {} };
+
+    SBTextEnumerateVisualRuns(text, 0, 16, [](const SBRun *run, void *info) -> SBBoolean {
+        auto state = static_cast<ShapingState *>(info);
+        auto typeface = state->filter->attributeID;
+        SBUInteger runEnd = run->offset + run->length;
+        SBUInteger index = run->offset;
+
+        while (index < runEnd) {
+            SBLevel level;
+            SBScript script;
+            auto length = SBTextGetRunInfo(state->text, index, runEnd - index,
+                SBTextRunBoundaryAll, state->filter, &level, &script, state->attributes);
+            auto value = SBAttributeListGetValue(state->attributes, typeface);
+
+            state->pieces.push_back({
+                index, length, level, script,
+                value ? *static_cast<const AttributeValue *>(value) : 0
+            });
+
+            index += length;
+        }
+
+        return SBTrue;
+    }, &state);
+
+    assert((state.pieces == vector<UniformRun>{
+        {0, 6, 0, SBScriptLATN, Typeface::Serif},
+        {6, 2, 1, SBScriptHEBR, Typeface::Serif},
+        {8, 2, 1, SBScriptHEBR, Typeface::SansSerif},
+        {10, 1, 0, SBScriptHEBR, Typeface::SansSerif},
+        {11, 5, 0, SBScriptLATN, Typeface::SansSerif}
+    }));
+
+    SBAttributeListRelease(state.attributes);
     SBTextRelease(text);
 }
 
