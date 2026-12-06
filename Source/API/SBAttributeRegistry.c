@@ -87,7 +87,7 @@ static SBAttributeRegistry *AllocateAttributeRegistry(
 SB_INTERNAL const void *SBAttributeRegistryRetainAttribute(SBAttributeRegistryRef registry,
     const void *attributeValue)
 {
-    SBAttributeValueRetainCallback retain = registry->_valueCallbacks.retain;
+    SBAttributeValueRetainFunc retain = registry->_valueProtocol.retain;
 
     if (retain) {
         return retain(attributeValue);
@@ -99,7 +99,7 @@ SB_INTERNAL const void *SBAttributeRegistryRetainAttribute(SBAttributeRegistryRe
 SB_INTERNAL void SBAttributeRegistryReleaseAttribute(SBAttributeRegistryRef registry,
     const void *attributeValue)
 {
-    SBAttributeValueReleaseCallback release = registry->_valueCallbacks.release;
+    SBAttributeValueReleaseFunc release = registry->_valueProtocol.release;
 
     if (release) {
         release(attributeValue);
@@ -109,7 +109,7 @@ SB_INTERNAL void SBAttributeRegistryReleaseAttribute(SBAttributeRegistryRef regi
 SB_INTERNAL SBBoolean SBAttributeRegistryIsEqualAttribute(SBAttributeRegistryRef registry,
     const void *first, const void *second)
 {
-    SBAttributeValueEqualCallback equal = registry->_valueCallbacks.equal;
+    SBAttributeValueEqualFunc equal = registry->_valueProtocol.equal;
 
     if (equal) {
         return equal(first, second);
@@ -129,7 +129,7 @@ SB_INTERNAL const SBAttributeInfo *SBAttributeRegistryGetInfoReference(
 }
 
 SBAttributeRegistryRef SBAttributeRegistryCreate(const SBAttributeInfo *attributeInfos,
-    SBUInteger count, SBUInt8 valueSize, const SBAttributeValueCallbacks *valueCallbacks)
+    SBUInteger count, SBUInt8 valueSize, const SBAttributeValueProtocol *valueProtocol)
 {
     SBUInteger namesLength = CountCombinedNamesLength(attributeInfos, count);
     char *namesPointer;
@@ -157,12 +157,12 @@ SBAttributeRegistryRef SBAttributeRegistryCreate(const SBAttributeInfo *attribut
         attributeRegistry->count = count;
         attributeRegistry->valueSize = valueSize;
 
-        if (valueCallbacks) {
-            attributeRegistry->_valueCallbacks = *valueCallbacks;
+        if (valueProtocol) {
+            attributeRegistry->_valueProtocol = *valueProtocol;
         } else {
-            attributeRegistry->_valueCallbacks.equal = NULL;
-            attributeRegistry->_valueCallbacks.retain = NULL;
-            attributeRegistry->_valueCallbacks.release = NULL;
+            attributeRegistry->_valueProtocol.equal = NULL;
+            attributeRegistry->_valueProtocol.retain = NULL;
+            attributeRegistry->_valueProtocol.release = NULL;
         }
 
         if (count > 0) {

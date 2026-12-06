@@ -40,24 +40,24 @@ typedef struct _SBAttributeRegistry {
     AttributeNameEntry *nameEntries;    /**< Name table sorted by name. */
     SBUInteger count;
     SBUInt8 valueSize;
-    SBAttributeValueCallbacks _valueCallbacks;
+    SBAttributeValueProtocol _valueProtocol;
 } SBAttributeRegistry;
 
 /**
- * Retains an attribute value through the registry's value callbacks, if it has a retain function,
+ * Retains an attribute value through the registry's value protocol, if it has a retain function,
  * returning the value to store.
  */
 SB_INTERNAL const void *SBAttributeRegistryRetainAttribute(SBAttributeRegistryRef registry,
     const void *attributeValue);
 
 /**
- * Releases an attribute value through the registry's value callbacks, if it has a release function.
+ * Releases an attribute value through the registry's value protocol, if it has a release function.
  */
 SB_INTERNAL void SBAttributeRegistryReleaseAttribute(SBAttributeRegistryRef registry,
     const void *attributeValue);
 
 /**
- * Compares two attribute values through the registry's value callbacks, falling back to comparing
+ * Compares two attribute values through the registry's value protocol, falling back to comparing
  * `valueSize` bytes.
  */
 SB_INTERNAL SBBoolean SBAttributeRegistryIsEqualAttribute(SBAttributeRegistryRef registry,

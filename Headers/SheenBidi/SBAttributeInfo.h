@@ -54,54 +54,52 @@ enum {
 typedef SBUInt8 SBAttributeScope;
 
 /**
- * Callback function to compare two attribute values for equality.
+ * Function type for comparing two attribute values for equality.
  *
  * @param first
- *      Pointer to the first attribute value.
+ *      Pointer to the bytes of the first attribute value.
  * @param second
- *      Pointer to the second attribute value.
+ *      Pointer to the bytes of the second attribute value.
  * @return
- *      `SBTrue` if equal, `SBFalse` otherwise.
+ *      `SBTrue` if the values are equal, `SBFalse` otherwise.
  */
-typedef SBBoolean (*SBAttributeValueEqualCallback)(const void *first, const void *second);
+typedef SBBoolean (*SBAttributeValueEqualFunc)(const void *first, const void *second);
 
 /**
- * Callback function to retain an attribute value.
+ * Function type for retaining an attribute value before it is stored.
  *
  * @param value
- *      Pointer to the attribute value to retain.
+ *      Pointer to the bytes of the attribute value to retain.
  * @return
- *      Pointer to the retained attribute value.
+ *      Pointer to the bytes to store, which are copied. Return `value` to store it unchanged.
  */
-typedef const void *(*SBAttributeValueRetainCallback)(const void *value);
+typedef const void *(*SBAttributeValueRetainFunc)(const void *value);
 
 /**
- * Callback function to release an attribute value.
+ * Function type for releasing an attribute value that is no longer stored.
  *
  * @param value
- *      Pointer to the attribute value to release.
+ *      Pointer to the bytes of the attribute value to release.
  */
-typedef void (*SBAttributeValueReleaseCallback)(const void *value);
+typedef void (*SBAttributeValueReleaseFunc)(const void *value);
 
 /**
- * Lifecycle and equality callbacks for attribute value management.
+ * Set of functions managing the lifecycle and equality of attribute values. All are optional.
  */
-typedef struct _SBAttributeValueCallbacks {
+typedef struct _SBAttributeValueProtocol {
     /**
-     * Equality function (optional). If `NULL`, bitwise equality (memcmp) is used to compare
-     * attribute values.
+     * Equality function. If `NULL`, the bytes of the values are compared.
      */
-    SBAttributeValueEqualCallback equal;
+    SBAttributeValueEqualFunc equal;
     /**
-     * Value retention function (optional). If `NULL`, values are stored as-is without modification.
+     * Retain function. If `NULL`, values are stored as plain bytes.
      */
-    SBAttributeValueRetainCallback retain;
+    SBAttributeValueRetainFunc retain;
     /**
-     * Value release function (optional). If `NULL`, no cleanup is performed when values are
-     * removed.
+     * Release function. If `NULL`, nothing is done when a value is no longer stored.
      */
-    SBAttributeValueReleaseCallback release;
-} SBAttributeValueCallbacks;
+    SBAttributeValueReleaseFunc release;
+} SBAttributeValueProtocol;
 
 /**
  * Public description of a registered attribute.

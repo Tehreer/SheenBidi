@@ -39,14 +39,14 @@ typedef const struct _SBAttributeRegistry *SBAttributeRegistryRef;
  *      Number of entries in the `attributeInfos` array.
  * @param valueSize
  *      The size in bytes of the value stored for each attribute created from this registry.
- * @param valueCallbacks
- *      Optional pointer to an `SBAttributeValueCallbacks` structure defining custom value lifecycle
- *      and comparison behavior.
+ * @param valueProtocol
+ *      Optional pointer to an `SBAttributeValueProtocol` structure defining custom value lifecycle
+ *      and comparison behavior; copied. Can be `NULL` to store and compare values as plain bytes.
  * @return
  *      A reference to the attribute registry instance, or `NULL` on failure.
  */
 SB_PUBLIC SBAttributeRegistryRef SBAttributeRegistryCreate(const SBAttributeInfo *attributeInfos,
-    SBUInteger count, SBUInt8 valueSize, const SBAttributeValueCallbacks *valueCallbacks);
+    SBUInteger count, SBUInt8 valueSize, const SBAttributeValueProtocol *valueProtocol);
 
 /**
  * Copies the info for a given attribute ID into the `attributeInfo` parameter.

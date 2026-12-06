@@ -300,7 +300,7 @@ static SBMutableTextRef SBTextCreateWithRegistry(SBAttributeRegistryRef registry
 }
 
 static SBMutableTextRef SBTextCreateWithDefaultRegistry() {
-    SBAttributeValueCallbacks callbacks = {
+    SBAttributeValueProtocol protocol = {
         [](const void *first, const void *second) -> SBBoolean {
             auto value1 = static_cast<const AttributeValue *>(first);
             auto value2 = static_cast<const AttributeValue *>(second);
@@ -316,7 +316,7 @@ static SBMutableTextRef SBTextCreateWithDefaultRegistry() {
         }
     };
     auto registry = SBAttributeRegistryCreate(TestAttributes.data(), TestAttributes.size(),
-        sizeof(AttributeValue), &callbacks);
+        sizeof(AttributeValue), &protocol);
     auto text = SBTextCreateWithRegistry(registry);
 
     SBAttributeRegistryRelease(text->attributeRegistry);
