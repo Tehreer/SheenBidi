@@ -505,6 +505,7 @@ void AlgorithmTests::run()
     testBidiTypes();
     testParagraphBoundary();
     testParagraphCreation();
+    testIsolatingRunEOS();
     testLineLevelReset();
     testBidiAlgorithm();
 }
@@ -700,6 +701,40 @@ void AlgorithmTests::testParagraphCreation() {
     test({UINTPTR_MAX, UINTPTR_MAX}, {0});
 
     SBAlgorithmRelease(algorithm);
+
+    cout << "Passed." << endl;
+    cout << endl;
+}
+
+void AlgorithmTests::testIsolatingRunEOS() {
+    cout << "Running isolating run eos tests." << endl;
+
+    auto test = [](const u32string &text, SBLevel baseLevel, const vector<SBLevel> &levels) {
+        SBCodepointSequence sequence;
+        sequence.stringEncoding = SBStringEncodingUTF32;
+        sequence.stringBuffer = text.data();
+        sequence.stringLength = text.length();
+
+        auto algorithm = SBAlgorithmCreate(&sequence);
+        auto paragraph = SBAlgorithmCreateParagraph(algorithm, 0, text.length(), baseLevel);
+        auto actualLevels = SBParagraphGetLevelsPtr(paragraph);
+
+        assert(SBParagraphGetLength(paragraph) == levels.size());
+
+        for (size_t i = 0; i < levels.size(); i++) {
+            assert(actualLevels[i] == levels[i]);
+        }
+
+        SBParagraphRelease(paragraph);
+        SBAlgorithmRelease(algorithm);
+    };
+
+    // An isolating run sequence spanning a matched isolate pair, ending with an unmatched isolate
+    // initiator, takes its eos from the paragraph level (X10), not from the following character.
+    test(U"b\u2066b\u2069\u2066b", 1, {2, 1, 2, 1, 1, 2});
+    test(U"b\u2066b\u2069\u2066\u2066", 1, {2, 1, 2, 1, 1, 2});
+    test(U"b\u2066b\u2069\u2066", 1, {2, 1, 2, 1, 1});
+    test(U"b\u2066\u2066b", 1, {2, 1, 2, 4});
 
     cout << "Passed." << endl;
     cout << endl;

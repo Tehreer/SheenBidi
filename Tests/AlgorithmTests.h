@@ -40,6 +40,7 @@ public:
     void testBidiTypes();
     void testParagraphBoundary();
     void testParagraphCreation();
+    void testIsolatingRunEOS();
     void testLineLevelReset();
     void testBidiAlgorithm();
 

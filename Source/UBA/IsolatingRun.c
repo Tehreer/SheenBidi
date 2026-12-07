@@ -47,7 +47,7 @@ static void AttachLevelRunLinks(IsolatingRunRef isolatingRun)
     isolatingRun->_lastLevelRun = current;
     isolatingRun->_sos = RunExtrema_SOR(baseLevelRun->extrema);
 
-    if (!RunKindIsPartialIsolate(baseLevelRun->kind)) {
+    if (!RunKindIsPartialIsolate(current->kind)) {
         isolatingRun->_eos = RunExtrema_EOR(current->extrema);
     } else {
         SBLevel paragraphLevel = isolatingRun->paragraphLevel;
