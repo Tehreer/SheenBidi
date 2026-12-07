@@ -25,8 +25,6 @@
 
 #include "SBAttributeList.h"
 
-#define ALIGN_VALUE_SIZE(x, a) (((x) + ((a) - 1)) & ~((a) - 1))
-
 /**
  * Cleans up resources associated with a retained attribute list, releasing every item's value
  * through the list's own registry and freeing its underlying storage.
@@ -51,7 +49,7 @@ SB_INTERNAL SBAttributeListRef SBAttributeListCreate(SBAttributeRegistryRef regi
     if (list) {
         SBUInteger idSize = sizeof(SBAttributeID);
         SBUInteger valueSize = registry->valueSize;
-        SBUInteger itemSize = idSize + ALIGN_VALUE_SIZE(valueSize, idSize);
+        SBUInteger itemSize = idSize + SBUIntegerAlignSize(valueSize, idSize);
 
         list->registry = SBAttributeRegistryRetain(registry);
         ListInitialize(&list->_list, itemSize);

@@ -91,6 +91,12 @@ SB_INTERNAL void SBUIntegerNormalizeRange(SBUInteger actualLength,
 SB_INTERNAL SBBoolean SBUIntegerVerifyRange(SBUInteger actualLength,
     SBUInteger rangeOffset, SBUInteger rangeLength);
 
+/**
+ * Rounds a size up to the next multiple of an alignment, which MUST be a power of two.
+ */
+#define SBUIntegerAlignSize(size, alignment)    \
+    (((size) + ((alignment) - 1)) & ~((alignment) - 1))
+
 
 #define SBNumberGetMax(first, second)           \
 (                                               \

@@ -61,8 +61,6 @@ static Buffer BufferPool[SB_CONFIG_SCRATCH_POOL_SIZE];
 static AtomicUInt FreeBuffers;
 static ThreadLocalStorage ScratchBuffer;
 
-#define ALIGN_UP(x, a) (((x) + ((a) - 1)) & ~((a) - 1))
-
 static void InitializeBufferPool(void *info)
 {
     SBUInteger index;
@@ -152,7 +150,7 @@ static void *NativeAllocateScratch(SBUInteger size, void *info)
         }
 
         if (buffer) {
-            SBUInteger alignedSize = ALIGN_UP(size, sizeof(void *));
+            SBUInteger alignedSize = SBUIntegerAlignSize(size, sizeof(void *));
             SBUInteger limit = buffer->offset + alignedSize;
 
             if (limit <= SB_CONFIG_SCRATCH_BUFFER_SIZE) {
