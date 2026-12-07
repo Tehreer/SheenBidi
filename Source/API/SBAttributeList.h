@@ -40,12 +40,6 @@ typedef struct _SBAttributeList {
  * `SBUniformRun.attributes`, which is a borrowed view) — callers may retain/release it via
  * `SBAttributeListRetain`/`SBAttributeListRelease`. Its finalizer releases every remaining item's
  * value through `registry` before freeing the underlying storage.
- *
- * @param registry
- *      The attribute registry to bind to the list; retained for the list's lifetime and used to
- *      retain/release attribute values as they are inserted or removed.
- * @return
- *      A new, retained attribute list, or `NULL` on allocation failure.
  */
 SB_INTERNAL SBAttributeListRef SBAttributeListCreate(SBAttributeRegistryRef registry);
 
@@ -57,15 +51,6 @@ SB_INTERNAL SBAttributeListRef SBAttributeListCreate(SBAttributeRegistryRef regi
 
 /**
  * Inserts a new item at `index`, retaining `value` through the list's own registry.
- *
- * @param list
- *      The attribute list to modify.
- * @param index
- *      The index at which to insert the new item.
- * @param attributeID
- *      The attribute ID of the new item.
- * @param value
- *      The attribute value to insert; retained through `list`'s registry.
  */
 SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger index,
     SBAttributeID attributeID, const void *value);
@@ -73,47 +58,22 @@ SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger i
 /**
  * Replaces the value of the item at `index`, retaining `value` and releasing the item's previous
  * value, both through the list's own registry.
- *
- * @param list
- *      The attribute list to modify.
- * @param index
- *      The index of the item whose value should be replaced.
- * @param value
- *      The new attribute value; retained through `list`'s registry.
  */
 SB_INTERNAL void SBAttributeListReplaceItemValue(SBAttributeListRef list, SBUInteger index,
     const void *value);
 
 /**
  * Removes the item at `index`, releasing its value through the list's own registry.
- *
- * @param list
- *      The attribute list to modify.
- * @param index
- *      The index of the item to remove.
  */
 SB_INTERNAL void SBAttributeListRemoveItem(SBAttributeListRef list, SBUInteger index);
 
 /**
  * Removes all items, releasing each one's value through the list's own registry.
- *
- * @param list
- *      The attribute list to clear.
  */
 SB_INTERNAL void SBAttributeListClear(SBAttributeListRef list);
 
 /**
  * Finds the index where an attribute with the specified ID is located or should be inserted.
- *
- * @param list
- *      The attribute list to search.
- * @param attributeID
- *      The attribute ID to search for.
- * @param itemFound
- *      Pointer to a boolean that will be set to SBTrue if the attribute is found, SBFalse
- *      otherwise.
- * @return
- *      The index of the found item, or the insertion index if not found.
  */
 SB_INTERNAL SBUInteger SBAttributeListBinarySearchIndex(SBAttributeListRef list,
     SBAttributeID attributeID, SBBoolean *itemFound);

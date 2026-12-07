@@ -270,15 +270,6 @@ static void ShiftAttributeEntryRanges(AttributeManagerRef manager,
 
 /**
  * Applies an attribute operation to a dictionary.
- *
- * @param attributes
- *      The attribute dictionary to modify.
- * @param operation
- *      Type of operation to perform.
- * @param params
- *      Operation-specific parameters.
- * @param unchanged
- *      Optional output: set to SBTrue if no changes were made.
  */
 static void ApplyOperationToAttributes(AttributeDictionaryRef attributes,
     AttributeOperationType operation, AttributeOperationParams params, SBBoolean *unchanged)
@@ -295,21 +286,6 @@ static void ApplyOperationToAttributes(AttributeDictionaryRef attributes,
 
 /**
  * Splits an attribute entry at specified index and applies operation to one side.
- *
- * @param manager
- *      The attribute manager containing the entries.
- * @param entryIndex
- *      Index of the entry to split.
- * @param splitIndex
- *      Code unit index where to split the entry.
- * @param operation
- *      Operation to apply after split.
- * @param params
- *      Operation parameters.
- * @param updateTarget
- *      Which side of split receives the modified attributes.
- * @return
- *      SBTrue if split was performed, SBFalse if no split needed.
  */
 static SBBoolean SplitAttributesEntry(AttributeManagerRef manager,
     SBUInteger entryIndex, SBUInteger splitIndex, AttributeOperationType operation,
@@ -368,17 +344,6 @@ static SBBoolean SplitAttributesEntry(AttributeManagerRef manager,
  * 1. Operation covers entire entry - apply directly
  * 2. Operation is entirely within one entry - split into 3 entries
  * 3. Operation spans multiple entries - split at boundaries and apply to all
- * 
- * @param manager
- *      The attribute manager to modify.
- * @param index
- *      Starting code unit index of operation range.
- * @param length
- *      Number of code units in operation range.
- * @param operation
- *      Type of operation to perform.
- * @param params
- *      Operation-specific parameters.
  */
 static void ApplyOperationOverRange(AttributeManagerRef manager,
     SBUInteger index, SBUInteger length,

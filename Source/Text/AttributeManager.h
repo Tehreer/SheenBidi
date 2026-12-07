@@ -54,15 +54,6 @@ typedef struct _AttributeManager {
  * operations, an entries list, and inserts the first entry at index 0 with an empty attribute
  * dictionary. If registry is NULL, the manager remains uninitialized and all subsequent operations
  * become no-ops.
- *
- * @param manager
- *      The attribute manager to initialize.
- * @param analysis
- *      The text analysis this manager looks up paragraph boundaries through, for expanding and
- *      shrinking paragraph-scoped attribute ranges. Borrowed; not retained.
- * @param registry
- *      The attribute registry for managing attribute retention and release. If NULL, the manager
- *      will not allocate resources and all operations will be skipped.
  */
 SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager,
     TextAnalysisRef analysis, SBAttributeRegistryRef registry);
@@ -73,10 +64,6 @@ SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager,
  * Releases all attribute dictionaries managed by the manager, clears the dictionary cache, and
  * finalizes all internal data structures. After calling this function, the manager must not be used
  * until re-initialized.
- *
- * @param manager
- *      The attribute manager to finalize. If initialized with NULL registry, this function safely
- *      returns without performing any operations.
  */
 SB_INTERNAL void AttributeManagerFinalize(AttributeManagerRef manager);
 
@@ -88,11 +75,6 @@ SB_INTERNAL void AttributeManagerFinalize(AttributeManagerRef manager);
  * in the destination manager, reserves space for entries from the source, then iterates through
  * each source entry, copying its index and deep-copying its attribute dictionary (which retains all
  * attribute values through the registry).
- *
- * @param manager
- *      The attribute manager to copy attributes into.
- * @param source
- *      The source attribute manager to copy from. Must have the same registry.
  *
  * @note
  *      If the destination manager has no registry, this function returns immediately without
@@ -111,32 +93,12 @@ SB_INTERNAL void AttributeManagerCopyAttributes(AttributeManagerRef manager,
  * unit index. Each entry covers a range from its index to the start of the next entry (or to the
  * total code unit count for the last entry). Returns the entry reference and optionally sets the
  * entry index.
- *
- * @param manager
- *      The attribute manager to search.
- * @param stringIndex
- *      The code unit index to find.
- * @param[out] entryIndex
- *      Optional pointer to receive the index of the found entry in the entries list.
- *      If NULL, the entry index is not returned.
- * @return
- *      Pointer to the attribute entry containing the code unit, or NULL if not found.
- *      In practice, should always return a valid entry if the index is within valid bounds.
  */
 SB_INTERNAL AttributeEntry *AttributeManagerFindEntry(AttributeManagerRef manager,
     SBUInteger stringIndex, SBUInteger *entryIndex, SBUInteger *entryEnd);
 
 /**
  * Replaces a range of text and adjusts attribute entries accordingly.
- *
- * @param manager
- *      The attribute manager to modify
- * @param replaceStart
- *      Starting index of the range to replace
- * @param oldLength
- *      Number of code units being replaced
- * @param newLength
- *      Number of code units in the replacement text
  *
  * @note
  *      - For insertions (oldLength == 0), uses attributes from previous code unit
@@ -161,20 +123,6 @@ SB_INTERNAL void AttributeManagerReplaceRange(AttributeManagerRef manager,
  * attribute value is retained through the registry.
  * The implementation prepares a single-item dictionary containing the attribute and applies it over
  * the (possibly expanded) range using the standard apply operation.
- *
- * @param manager
- *      The attribute manager to modify. If manager has no registry, this function returns
- *      immediately without performing any operations.
- * @param index
- *      The starting code unit index of the range.
- * @param length
- *      The number of code units in the range. Must be greater than 0. May be expanded for
- *      paragraph-scoped attributes.
- * @param attributeID
- *      The ID of the attribute to set.
- * @param attributeValue
- *      The value of the attribute. Will be retained via the registry and applied to the specified
- *      attribute ID.
  */
 SB_INTERNAL void AttributeManagerSetAttribute(AttributeManagerRef manager,
     SBUInteger index, SBUInteger length, SBAttributeID attributeID, const void *attributeValue);
@@ -187,16 +135,6 @@ SB_INTERNAL void AttributeManagerSetAttribute(AttributeManagerRef manager,
  * boundaries, ensuring that paragraph attributes are only removed from fully covered paragraphs. If
  * the range shrinks to zero length, no operation is performed. If the manager has no registry, this
  * function returns immediately without performing any operations.
- *
- * @param manager
- *      The attribute manager to modify.
- * @param index
- *      The starting code unit index of the range.
- * @param length
- *      The number of code units in the range. Must be greater than 0. May be shrunk for
- *      paragraph-scoped attributes.
- * @param attributeID
- *      The ID of the attribute to remove from the range.
  */
 SB_INTERNAL void AttributeManagerRemoveAttribute(AttributeManagerRef manager,
     SBUInteger index, SBUInteger length, SBAttributeID attributeID);
@@ -213,22 +151,6 @@ SB_INTERNAL void AttributeManagerRemoveAttribute(AttributeManagerRef manager,
  * equality comparison) or consistently absent. Updates runStart to point to the end of the found
  * run (exclusive) and populates the output dictionary with the attribute item if present in the
  * run, or leaves it empty if the run represents absent attributes.
- *
- * @param manager
- *      The attribute manager to query.
- * @param[in,out] runStart
- *      Pointer to the starting code unit index. On return, updated to the index immediately
- *      following the end of the found run.
- * @param rangeEnd
- *      The exclusive upper bound for the search. The run does not include this index.
- * @param attributeID
- *      The ID of the attribute to filter by.
- * @param[out] output
- *      Dictionary to populate with the attribute item if present in the run; will be empty if the
- *      run represents absent attributes. Always cleared at the start.
- * @return
- *      SBTrue if runStart < rangeEnd (a run was processed), SBFalse if runStart >= rangeEnd on
- *      entry (no more runs available).
  */
 SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringID(AttributeManagerRef manager,
     SBUInteger *runStart, SBUInteger rangeEnd,
@@ -248,26 +170,6 @@ SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringID(AttributeManager
  * Updates runStart to point to the end of the found run (exclusive) and populates the output
  * dictionary with all matching attribute items from the run, or leaves it empty if the run
  * represents absence of matching attributes.
- *
- * @param manager
- *      The attribute manager to query.
- * @param[in,out] runStart
- *      Pointer to the starting code unit index. On return, updated to the index immediately
- *      following the end of the found run.
- * @param rangeEnd
- *      The exclusive upper bound for the search. The run does not include this index.
- * @param filterScope
- *      The attribute scope to filter by (e.g., character or paragraph). Only attributes matching
- *      this scope are included in runs.
- * @param filterGroup
- *      The attribute group to filter by, or SBAttributeGroupNone to match all groups within the
- *      specified scope.
- * @param[out] output
- *      Dictionary to populate with all matching attribute items from the run; will be empty if the
- *      run represents absence of matching attributes. Always cleared at the start.
- * @return
- *      SBTrue if runStart < rangeEnd (a run was processed), SBFalse if runStart >= rangeEnd on
- *      entry (no more runs available).
  */
 SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringCollection(AttributeManagerRef manager,
     SBUInteger *runStart, SBUInteger rangeEnd,

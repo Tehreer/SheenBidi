@@ -35,17 +35,6 @@
  * internal AttributeScopeAny sentinel, in which case every scope matches. If a specific group
  * filter is provided (not SBAttributeGroupNone), also verifies that the attribute's group
  * matches. Both conditions must be satisfied for the item to be considered a match.
- *
- * @param item
- *      The attribute item to check.
- * @param registry
- *      The attribute registry used to retrieve attribute metadata.
- * @param filterScope
- *      The scope to match against (character, paragraph, or the internal AttributeScopeAny).
- * @param filterGroup
- *      The group to match against, or SBAttributeGroupNone to skip group filtering.
- * @return
- *      SBTrue if the item matches all filter criteria, SBFalse otherwise.
  */
 static SBBoolean CheckAttributeMatchesFilter(SBAttributeItem *item,
     SBAttributeRegistryRef registry, SBAttributeScope filterScope, SBAttributeGroup filterGroup)

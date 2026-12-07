@@ -40,13 +40,6 @@
 
 /**
  * Resets a text iterator to process a specific range of text.
- *
- * @param iterator
- *      The text iterator to reset.
- * @param index
- *      The starting index of the range to process.
- * @param length
- *      The length of the range to process.
  */
 static void ResetTextIterator(TextIteratorRef iterator, SBUInteger index, SBUInteger length);
 
@@ -55,13 +48,6 @@ static void ResetTextIterator(TextIteratorRef iterator, SBUInteger index, SBUInt
  *
  * Prepares the iterator to traverse through the text. The direction mode determines whether the
  * iterator will follow visual ordering (for display) or logical ordering (for processing).
- *
- * @param iterator
- *      The text iterator to initialize.
- * @param text
- *      The text object to iterate over.
- * @param visualDirectionMode
- *      `SBTrue` for visual direction mode, `SBFalse` for logical direction mode.
  */
 static void InitializeTextIterator(TextIteratorRef iterator, SBTextRef text,
     SBBoolean visualDirectionMode)
@@ -74,9 +60,6 @@ static void InitializeTextIterator(TextIteratorRef iterator, SBTextRef text,
 
 /**
  * Releases the text object held by the iterator and performs any necessary cleanup.
- *
- * @param iterator
- *      The text iterator to finalize.
  */
 static void FinalizeTextIterator(TextIteratorRef iterator)
 {
@@ -93,13 +76,6 @@ static void FinalizeTextIterator(TextIteratorRef iterator)
  * This function normalizes the input range and sets up the iterator state to begin processing text
  * from the specified position. If in visual direction mode, it determines the appropriate paragraph
  * and direction based on the text's bidirectional properties.
- *
- * @param iterator
- *      The text iterator to reset.
- * @param index
- *      The starting index of the range to process.
- * @param length
- *      The length of the range to process.
  */
 static void ResetTextIterator(TextIteratorRef iterator, SBUInteger index, SBUInteger length)
 {
@@ -201,9 +177,6 @@ static SBBoolean AdvanceTextIterator(TextIteratorRef iterator)
  *
  * Sets default values for a paragraph's properties including its position, length, and base
  * embedding level.
- *
- * @param info
- *      Pointer to the paragraph info structure to initialize.
  */
 static void InitializeParagraphInfo(SBParagraphInfo *info)
 {
@@ -215,9 +188,6 @@ static void InitializeParagraphInfo(SBParagraphInfo *info)
 
 /**
  * Cleans up resources associated with a paragraph iterator, including its parent text iterator.
- *
- * @param object
- *      The paragraph iterator to finalize.
  */
 static void FinalizeParagraphIterator(ObjectRef object)
 {
@@ -299,9 +269,6 @@ void SBParagraphIteratorRelease(SBParagraphIteratorRef iterator)
  *
  * Sets default values for a logical run's properties including its position, length, and
  * bidirectional embedding level.
- *
- * @param run
- *      Pointer to the logical run structure to initialize.
  */
 static void InitializeLogicalRun(SBLogicalRun *run)
 {
@@ -312,9 +279,6 @@ static void InitializeLogicalRun(SBLogicalRun *run)
 
 /**
  * Cleans up resources associated with a logical run iterator, including its parent text iterator.
- *
- * @param object
- *      The logical run iterator to finalize.
  */
 static void FinalizeLogicalRunIterator(ObjectRef object)
 {
@@ -442,9 +406,6 @@ void SBLogicalRunIteratorRelease(SBLogicalRunIteratorRef iterator)
  *
  * Sets default values for a script run's properties including its position, length, and writing
  * script identifier.
- *
- * @param run
- *      Pointer to the script run structure to initialize.
  */
 static void InitializeScriptRun(SBScriptRun *run)
 {
@@ -455,8 +416,6 @@ static void InitializeScriptRun(SBScriptRun *run)
 
 /**
  * Cleans up resources associated with a script run iterator, including its parent text iterator.
- *
- * @param object The script run iterator to finalize.
  */
 static void FinalizeScriptRunIterator(ObjectRef object)
 {
@@ -606,13 +565,6 @@ SBAttributeFilter SBAttributeFilterMakeAny(void)
  * Resolves an `SBAttributeFilter` into the group/scope parameters expected by the group/scope
  * based attribute-filtering routines, treating `SBAttributeFilterKindAny` (and any other
  * non-collection kind) as "no group restriction, any scope."
- *
- * @param filter
- *      The filter to resolve.
- * @param filterGroup
- *      Receives the attribute group to filter by.
- * @param filterScope
- *      Receives the attribute scope to filter by.
  */
 SB_INTERNAL void GetCollectionFilterParams(SBAttributeFilter filter, SBAttributeGroup *filterGroup,
     SBAttributeScope *filterScope)
@@ -635,9 +587,6 @@ SB_INTERNAL void GetCollectionFilterParams(SBAttributeFilter filter, SBAttribute
  *
  * Sets default values for a uniform run's properties including its position, length, level, script,
  * and attribute list.
- *
- * @param run
- *      Pointer to the uniform run structure to initialize.
  */
 static void InitializeUniformRun(SBUniformRun *run)
 {
@@ -651,9 +600,6 @@ static void InitializeUniformRun(SBUniformRun *run)
 /**
  * Cleans up resources associated with a uniform run iterator, including its attribute item list and
  * parent text iterator.
- *
- * @param object
- *      The uniform run iterator to finalize.
  */
 static void FinalizeUniformRunIterator(ObjectRef object)
 {
@@ -833,9 +779,6 @@ void SBUniformRunIteratorRelease(SBUniformRunIteratorRef iterator)
  *
  * Sets default values for a visual run's properties including its position, length, and
  * bidirectional embedding level in visual order.
- *
- * @param run
- *      Pointer to the visual run structure to initialize.
  */
 static void InitializeVisualRun(SBVisualRun *run)
 {
@@ -847,9 +790,6 @@ static void InitializeVisualRun(SBVisualRun *run)
 /**
  * Cleans up resources associated with a visual run iterator, including the bidirectional line
  * object and parent text iterator.
- *
- * @param object
- *      The visual run iterator to finalize.
  */
 static void FinalizeVisualRunIterator(ObjectRef object)
 {

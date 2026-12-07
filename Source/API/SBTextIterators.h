@@ -83,11 +83,6 @@ typedef struct _SBVisualRunIterator {
 /**
  * Creates and initializes an iterator that can traverse through paragraphs in the given text. Each
  * paragraph represents a sequence of text with consistent bidirectional properties.
- *
- * @param text
- *      The text to iterate through.
- * @return
- *      A new paragraph iterator object, or NULL if creation fails.
  */
 SB_INTERNAL SBParagraphIteratorRef SBParagraphIteratorCreate(SBTextRef text);
 
@@ -95,11 +90,6 @@ SB_INTERNAL SBParagraphIteratorRef SBParagraphIteratorCreate(SBTextRef text);
  * Creates and initializes an iterator that can traverse through runs of text with consistent
  * bidirectional embedding levels. Logical runs represent text segments that have the same
  * bidirectional properties in their logical order.
- *
- * @param text
- *      The text to iterate through.
- * @return
- *      A new logical run iterator object, or NULL if creation fails.
  */
 SB_INTERNAL SBLogicalRunIteratorRef SBLogicalRunIteratorCreate(SBTextRef text);
 
@@ -107,11 +97,6 @@ SB_INTERNAL SBLogicalRunIteratorRef SBLogicalRunIteratorCreate(SBTextRef text);
  * Creates and initializes an iterator that can traverse through runs of text with consistent
  * writing scripts. Script runs represent text segments that use the same writing system (e.g.,
  * Latin, Arabic, Devanagari).
- *
- * @param text
- *      The text to iterate through.
- * @return
- *      A new script run iterator object, or NULL if creation fails.
  */
 SB_INTERNAL SBScriptRunIteratorRef SBScriptRunIteratorCreate(SBTextRef text);
 
@@ -119,13 +104,6 @@ SB_INTERNAL SBScriptRunIteratorRef SBScriptRunIteratorCreate(SBTextRef text);
  * Resolves an `SBAttributeFilter` into the group/scope parameters expected by the group/scope
  * based attribute-filtering routines, treating `SBAttributeFilterKindAny` (and any other
  * non-collection kind) as "no group restriction, any scope."
- *
- * @param filter
- *      The filter to resolve.
- * @param filterGroup
- *      Receives the attribute group to filter by.
- * @param filterScope
- *      Receives the attribute scope to filter by.
  */
 SB_INTERNAL void GetCollectionFilterParams(SBAttributeFilter filter, SBAttributeGroup *filterGroup,
     SBAttributeScope *filterScope);
@@ -135,11 +113,6 @@ SB_INTERNAL void GetCollectionFilterParams(SBAttributeFilter filter, SBAttribute
  * simultaneously uniform in bidirectional embedding level, script, and a caller-specified attribute
  * filter. Each run is the intersection of the corresponding logical run, script run, and attribute
  * run, making it the finest-grained unit safe to process as one piece (e.g. for text shaping).
- *
- * @param text
- *      The text to iterate through.
- * @return
- *      A new uniform run iterator object, or NULL if creation fails.
  */
 SB_INTERNAL SBUniformRunIteratorRef SBUniformRunIteratorCreate(SBTextRef text);
 
@@ -147,11 +120,6 @@ SB_INTERNAL SBUniformRunIteratorRef SBUniformRunIteratorCreate(SBTextRef text);
  * Creates and initializes an iterator that can traverse through runs of text in visual order
  * (display order) according to the Unicode Bidirectional Algorithm. Visual runs represent text
  * segments as they should appear on screen.
- *
- * @param text
- *      The text to iterate through.
- * @return
- *      A new visual run iterator object, or NULL if creation fails.
  */
 SB_INTERNAL SBVisualRunIteratorRef SBVisualRunIteratorCreate(SBTextRef text);
 
