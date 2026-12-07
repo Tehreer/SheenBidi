@@ -505,6 +505,7 @@ void AlgorithmTests::run()
     testBidiTypes();
     testParagraphBoundary();
     testParagraphCreation();
+    testLineLevelReset();
     testBidiAlgorithm();
 }
 
@@ -699,6 +700,49 @@ void AlgorithmTests::testParagraphCreation() {
     test({UINTPTR_MAX, UINTPTR_MAX}, {0});
 
     SBAlgorithmRelease(algorithm);
+
+    cout << "Passed." << endl;
+    cout << endl;
+}
+
+void AlgorithmTests::testLineLevelReset() {
+    cout << "Running line level reset tests." << endl;
+
+    auto test = [](const u32string &text, SBLevel baseLevel, const vector<SBLevel> &levels) {
+        SBCodepointSequence sequence;
+        sequence.stringEncoding = SBStringEncodingUTF32;
+        sequence.stringBuffer = text.data();
+        sequence.stringLength = text.length();
+
+        auto algorithm = SBAlgorithmCreate(&sequence);
+        auto paragraph = SBAlgorithmCreateParagraph(algorithm, 0, text.length(), baseLevel);
+        auto line = SBParagraphCreateLine(paragraph, 0, text.length());
+        auto runs = SBLineGetRunsPtr(line);
+        auto runCount = SBLineGetRunCount(line);
+
+        vector<SBLevel> actualLevels(text.length(), LEVEL_X);
+
+        for (SBUInteger i = 0; i < runCount; i++) {
+            for (SBUInteger j = 0; j < runs[i].length; j++) {
+                actualLevels[runs[i].offset + j] = runs[i].level;
+            }
+        }
+
+        assert(actualLevels == levels);
+
+        SBLineRelease(line);
+        SBParagraphRelease(paragraph);
+        SBAlgorithmRelease(algorithm);
+    };
+
+    // Whitespace or isolates followed by strong text are not reset by L1 even if a segment
+    // separator precedes them and BNs or explicit formatting characters follow them.
+    test(U"a\t b", 1, {2, 1, 2, 2});
+    test(U"a\t \u200Bb", 1, {2, 1, 2, 2, 2});
+    test(U"a\t\u200B \u200Bb", 1, {2, 1, 1, 2, 2, 2});
+    test(U"a\t\u2066\u202A\u202C\u2069b", 1, {2, 1, 2, 2, 2, 2, 2});
+    test(U"a\t \u202A\u202C \u200Bb", 1, {2, 1, 2, 2, 2, 2, 2, 2});
+    test(U"\u2066\t\u200B\u2066\u200B:\t", 1, {1, 1, 1, 2, 2, 4, 1});
 
     cout << "Passed." << endl;
     cout << endl;

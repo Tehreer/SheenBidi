@@ -171,10 +171,10 @@ static void ResetLevels(LineContextRef context, SBLevel baseLevel, SBUInteger ch
         case SBBidiTypePDI:
             if (reset) {
                 SetNewLevel(levels + index, length + 1, baseLevel);
-                length = 0;
-
                 context->runCount += 1;
             }
+
+            length = 0;
             break;
 
         default:
