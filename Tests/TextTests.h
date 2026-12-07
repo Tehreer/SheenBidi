@@ -54,7 +54,7 @@ private:
     void testAttributeEdgeCases();
     void testAttributeComplexScenarios();
     void testAttributeAnyFilter();
-    void testAttributeListRetainRelease();
+    void testAttributeListReuse();
     void testAttributeRegistry();
     void testParagraphUserInfoProvider();
     void testParagraphUserInfoInvalidation();

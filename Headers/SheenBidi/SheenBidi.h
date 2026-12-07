@@ -20,6 +20,7 @@
 #include <SheenBidi/SBAlgorithm.h>
 #include <SheenBidi/SBAllocator.h>
 #include <SheenBidi/SBAttributeInfo.h>
+#include <SheenBidi/SBAttributeList.h>
 #include <SheenBidi/SBAttributeRegistry.h>
 #include <SheenBidi/SBBase.h>
 #include <SheenBidi/SBBidiType.h>

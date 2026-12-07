@@ -21,6 +21,7 @@
 #include <stddef.h>
 
 #include <API/SBAllocator.h>
+#include <API/SBAssert.h>
 #include <API/SBAttributeInfo.h>
 #include <API/SBAttributeList.h>
 #include <API/SBAttributeRegistry.h>
@@ -58,7 +59,16 @@ static SBBoolean CheckAttributeMatchesFilter(SBAttributeItem *item,
 SB_INTERNAL void AttributeDictionaryInitialize(AttributeDictionaryRef dictionary,
     SBAttributeRegistryRef registry)
 {
-    dictionary->_list = SBAttributeListCreate(registry);
+    dictionary->_list = SBAttributeListCreateWithRegistry(registry);
+}
+
+SB_INTERNAL void AttributeDictionaryInitializeWithList(AttributeDictionaryRef dictionary,
+    SBAttributeListRef list)
+{
+    /* The list MUST be bound to a registry. */
+    SBAssert(list->registry != NULL);
+
+    dictionary->_list = SBAttributeListRetain(list);
 }
 
 SB_INTERNAL void AttributeDictionaryFinalize(AttributeDictionaryRef dictionary)
@@ -322,11 +332,6 @@ SB_INTERNAL void AttributeDictionaryRemove(AttributeDictionaryRef dictionary,
 SB_INTERNAL void AttributeDictionaryClear(AttributeDictionaryRef dictionary)
 {
     SBAttributeListClear(dictionary->_list);
-}
-
-SB_INTERNAL SBAttributeListRef AttributeDictionaryRelinquish(AttributeDictionaryRef dictionary)
-{
-    return SBAttributeListRetain(dictionary->_list);
 }
 
 #endif

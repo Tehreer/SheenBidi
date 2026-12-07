@@ -34,14 +34,17 @@ typedef struct _SBAttributeList {
 } SBAttributeList;
 
 /**
- * Creates a new, independently-retained attribute list bound to `registry`.
- *
- * The returned list is a genuine `ObjectCreate`-backed object (unlike, for example,
- * `SBUniformRun.attributes`, which is a borrowed view) — callers may retain/release it via
- * `SBAttributeListRetain`/`SBAttributeListRelease`. Its finalizer releases every remaining item's
- * value through `registry` before freeing the underlying storage.
+ * Creates a new attribute list already bound to `registry`.
  */
-SB_INTERNAL SBAttributeListRef SBAttributeListCreate(SBAttributeRegistryRef registry);
+SB_INTERNAL SBAttributeListRef SBAttributeListCreateWithRegistry(SBAttributeRegistryRef registry);
+
+/**
+ * Binds a list to `registry`. If the list is bound to another registry, its items are released
+ * through that registry first, and its storage is reset when the item size changes. Does nothing
+ * if the list is already bound to `registry`.
+ */
+SB_INTERNAL void SBAttributeListBindRegistry(SBAttributeListRef list,
+    SBAttributeRegistryRef registry);
 
 #define SBAttributeListSize(list_)                          \
     ((list_)->_list.count)
@@ -66,11 +69,6 @@ SB_INTERNAL void SBAttributeListReplaceItemValue(SBAttributeListRef list, SBUInt
  * Removes the item at `index`, releasing its value through the list's own registry.
  */
 SB_INTERNAL void SBAttributeListRemoveItem(SBAttributeListRef list, SBUInteger index);
-
-/**
- * Removes all items, releasing each one's value through the list's own registry.
- */
-SB_INTERNAL void SBAttributeListClear(SBAttributeListRef list);
 
 /**
  * Finds the index where an attribute with the specified ID is located or should be inserted.

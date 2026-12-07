@@ -25,22 +25,33 @@
 SB_EXTERN_C_BEGIN
 
 /**
- * Opaque reference to an attribute list.
+ * A reference to a mutable list of attributes, sorted by attribute ID.
+ *
+ * Lists are created by the caller and filled by `SBTextGetAttributes`. A list has no
+ * attribute registry until a text first fills it. From then on it retains the registry of that
+ * text, and uses it to retain, release and compare values. Filling it from a text with a different
+ * registry releases the previous values through the previous registry and binds the list to the
+ * new one.
  */
 typedef struct _SBAttributeList *SBAttributeListRef;
 
 /**
- * Returns a pointer to the attribute item located at the given index in the list.
+ * Creates an empty attribute list. The list can be filled any number of times; it keeps its
+ * storage between fills and only allocates when it has to grow.
+ *
+ * @return
+ *      A reference to an attribute list object, or `NULL` on failure.
+ */
+SB_PUBLIC SBAttributeListRef SBAttributeListCreate(void);
+
+/**
+ * Removes all attributes from a list, releasing their values. The list keeps its storage and its
+ * registry, and can be filled again.
  *
  * @param list
- *      The attribute list to retrieve from.
- * @param index
- *      The zero-based index of the item to retrieve. Must be less than the count returned by
- *      `SBAttributeListGetCount`.
- * @return
- *      A pointer to the attribute item at the specified index.
+ *      The attribute list to clear.
  */
-SB_PUBLIC const SBAttributeItem *SBAttributeListGetItem(SBAttributeListRef list, SBUInteger index);
+SB_PUBLIC void SBAttributeListClear(SBAttributeListRef list);
 
 /**
  * Returns the number of attributes in the list.
@@ -51,6 +62,33 @@ SB_PUBLIC const SBAttributeItem *SBAttributeListGetItem(SBAttributeListRef list,
  *      The total count of attributes currently stored in the list.
  */
 SB_PUBLIC SBUInteger SBAttributeListGetCount(SBAttributeListRef list);
+
+/**
+ * Returns a pointer to the attribute item located at the given index in the list.
+ *
+ * @param list
+ *      The attribute list to retrieve from.
+ * @param index
+ *      The zero-based index of the item to retrieve. Must be less than the count returned by
+ *      `SBAttributeListGetCount`.
+ * @return
+ *      A pointer to the attribute item at the specified index. It is valid until the list is next
+ *      filled, cleared or released.
+ */
+SB_PUBLIC const SBAttributeItem *SBAttributeListGetItem(SBAttributeListRef list, SBUInteger index);
+
+/**
+ * Returns the value of an attribute in the list.
+ *
+ * @param list
+ *      The attribute list to search.
+ * @param attributeID
+ *      The ID of the attribute to find.
+ * @return
+ *      A pointer to the bytes of the value, or `NULL` if the list doesn't contain the attribute.
+ *      It is valid until the list is next filled, cleared or released.
+ */
+SB_PUBLIC const void *SBAttributeListGetValue(SBAttributeListRef list, SBAttributeID attributeID);
 
 /**
  * Increases the reference count of the attribute list. Each call to retain must be balanced with a
@@ -65,7 +103,7 @@ SB_PUBLIC SBAttributeListRef SBAttributeListRetain(SBAttributeListRef list);
 
 /**
  * Decreases the reference count of the attribute list. When the reference count reaches zero, the
- * list releases its attribute values and frees its internal storage.
+ * list releases its attribute values and its registry, and frees its internal storage.
  *
  * @param list
  *      The attribute list to release.

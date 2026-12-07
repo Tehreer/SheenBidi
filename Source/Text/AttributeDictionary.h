@@ -30,15 +30,21 @@ typedef struct _AttributeDictionary {
 
 /**
  * Initializes an attribute dictionary, allocating a fresh, independently-retained
- * `SBAttributeListRef` (via `SBAttributeListCreate`) to back its storage.
+ * `SBAttributeListRef` (via `SBAttributeListCreateWithRegistry`) to back its storage.
  */
 SB_INTERNAL void AttributeDictionaryInitialize(AttributeDictionaryRef dictionary,
     SBAttributeRegistryRef registry);
 
 /**
+ * Initializes an attribute dictionary backed by an existing attribute list, which is retained. The
+ * list MUST already be bound to a registry.
+ */
+SB_INTERNAL void AttributeDictionaryInitializeWithList(AttributeDictionaryRef dictionary,
+    SBAttributeListRef list);
+
+/**
  * Finalizes an attribute dictionary, releasing its own reference to the underlying attribute
- * list. If no other reference was taken (e.g. via `AttributeDictionaryRelinquish`), the list's
- * values are released and its storage is freed.
+ * list. If no other reference was taken, the list's values are released and its storage is freed.
  */
 SB_INTERNAL void AttributeDictionaryFinalize(AttributeDictionaryRef dictionary);
 
@@ -126,16 +132,6 @@ SB_INTERNAL void AttributeDictionaryRemove(AttributeDictionaryRef dictionary,
  * registry.
  */
 SB_INTERNAL void AttributeDictionaryClear(AttributeDictionaryRef dictionary);
-
-/**
- * Returns a new, independently-retained reference to the dictionary's underlying attribute list.
- *
- * Since the dictionary's storage is itself an `SBAttributeListRef` object (allocated by
- * `AttributeDictionaryInitialize`/`Create`), this is simply an extra retain on that object, not a
- * copy or a transfer of ownership — `dictionary` is left fully valid and should still be finalized
- * or destroyed normally once it is no longer needed.
- */
-SB_INTERNAL SBAttributeListRef AttributeDictionaryRelinquish(AttributeDictionaryRef dictionary);
 
 #endif
 

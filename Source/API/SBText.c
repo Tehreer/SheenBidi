@@ -22,6 +22,7 @@
 
 #include <API/SBAssert.h>
 #include <API/SBAttributeInfo.h>
+#include <API/SBAttributeList.h>
 #include <API/SBAttributeRegistry.h>
 #include <API/SBTextConfig.h>
 #include <API/SBTextIterators.h>
@@ -137,41 +138,85 @@ SBScriptRunIteratorRef SBTextCreateScriptRunIterator(SBTextRef text)
     return SBScriptRunIteratorCreate(text);
 }
 
-SBAttributeListRef SBTextGetAttributes(SBTextRef text, const SBAttributeFilter *filter,
-    SBUInteger index, SBUInteger *outLength)
+/**
+ * Resolves a filter into the group and scope used by the collection filtering routines, treating
+ * `NULL` as every group and every scope.
+ */
+static void GetCollectionFilterParams(const SBAttributeFilter *filter,
+    SBAttributeGroup *filterGroup, SBAttributeScope *filterScope)
 {
-    AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
-    SBAttributeRegistryRef registry = text->attributeRegistry;
-    AttributeDictionary dictionary;
-    SBAttributeListRef result;
-    SBUInteger textLength;
-    SBUInteger runEnd;
+    if (filter) {
+        *filterGroup = filter->group;
+        *filterScope = filter->scope;
+    } else {
+        *filterGroup = SBAttributeGroupNone;
+        *filterScope = SBAttributeScopeAny;
+    }
+}
 
-    textLength = SBTextGetLength(text);
-    runEnd = index;
+/**
+ * Reports a range through optional out-parameters, as an offset and a length.
+ */
+static void SetEffectiveRange(SBUInteger rangeStart, SBUInteger rangeEnd,
+    SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
+{
+    if (effectiveOffset) {
+        *effectiveOffset = rangeStart;
+    }
+    if (effectiveLength) {
+        *effectiveLength = rangeEnd - rangeStart;
+    }
+}
+
+void SBTextGetAttributes(SBTextRef text, SBUInteger index,
+    const SBAttributeFilter *attributeFilter, SBAttributeListRef attributeList,
+    SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
+{
+    SBAttributeRegistryRef registry = text->attributeRegistry;
+    SBUInteger textLength = SBTextGetLength(text);
+    SBUInteger rangeStart = 0;
+    SBUInteger rangeEnd = textLength;
 
     /* The index MUST be valid and the filter MUST NOT combine an attribute ID with a group. */
-    SBAssert(index < textLength && SBAttributeFilterIsValid(filter));
+    SBAssert(index < textLength && SBAttributeFilterIsValid(attributeFilter));
 
-    AttributeDictionaryInitialize(&dictionary, registry);
+    if (registry) {
+        AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
+        AttributeDictionary dictionary;
+        AttributeEntry *entry;
 
-    if (filter && filter->attributeID != SBAttributeIDNone) {
-        AttributeManagerGetOnwardRunByFilteringID(manager, &runEnd, textLength,
-            filter->attributeID, &dictionary);
-    } else if (filter) {
-        AttributeManagerGetOnwardRunByFilteringCollection(manager, &runEnd, textLength,
-            filter->scope, filter->group, &dictionary);
+        /* Bind the list to the registry of the text, then fill it through a dictionary */
+        SBAttributeListBindRegistry(attributeList, registry);
+        AttributeDictionaryInitializeWithList(&dictionary, attributeList);
+
+        /* The attributes stay the same over the stored entry holding the code unit */
+        entry = AttributeManagerFindEntry(manager, index, NULL, &rangeEnd);
+        rangeStart = entry->index;
+
+        if (attributeFilter && attributeFilter->attributeID != SBAttributeIDNone) {
+            SBAttributeID attributeID = attributeFilter->attributeID;
+            const void *value;
+
+            AttributeDictionaryClear(&dictionary);
+
+            value = AttributeDictionaryFindValue(entry->attributes, attributeID);
+            if (value) {
+                AttributeDictionaryPut(&dictionary, attributeID, value, NULL);
+            }
+        } else {
+            SBAttributeGroup filterGroup;
+            SBAttributeScope filterScope;
+
+            GetCollectionFilterParams(attributeFilter, &filterGroup, &filterScope);
+            AttributeDictionaryFilter(entry->attributes, filterScope, filterGroup, &dictionary);
+        }
+
+        AttributeDictionaryFinalize(&dictionary);
     } else {
-        AttributeManagerGetOnwardRunByFilteringCollection(manager, &runEnd, textLength,
-            SBAttributeScopeAny, SBAttributeGroupNone, &dictionary);
+        SBAttributeListClear(attributeList);
     }
 
-    result = AttributeDictionaryRelinquish(&dictionary);
-    AttributeDictionaryFinalize(&dictionary);
-
-    *outLength = runEnd - index;
-
-    return result;
+    SetEffectiveRange(rangeStart, rangeEnd, effectiveOffset, effectiveLength);
 }
 
 SBUniformRunIteratorRef SBTextCreateUniformRunIterator(SBTextRef text)

@@ -288,9 +288,8 @@ void UniformRunIteratorTests::testAttributeFiltering() {
 }
 
 void UniformRunIteratorTests::testNoAttributesStillYieldsRun() {
-    // Unlike SBTextGetAttributes (whose caller naturally steps over a run with no matching
-    // attributes), the uniform run iterator must still surface the run: level/script uniformity
-    // is meaningful even when no attribute matches the configured filter.
+    // The uniform run iterator must still surface a run with no matching attributes: level/script
+    // uniformity is meaningful even when no attribute matches the configured filter.
     auto text = SBTextCreateTest(u"ABC");
     auto iterator = SBTextCreateUniformRunIterator(text);
     auto run = SBUniformRunIteratorGetCurrent(iterator);

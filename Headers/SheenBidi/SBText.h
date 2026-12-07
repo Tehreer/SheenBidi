@@ -240,24 +240,32 @@ SB_PUBLIC SBLogicalRunIteratorRef SBTextCreateLogicalRunIterator(SBTextRef text)
 SB_PUBLIC SBScriptRunIteratorRef SBTextCreateScriptRunIterator(SBTextRef text);
 
 /**
- * Retrieves the attributes matching `filter` at `index`, and the length of the run over which
- * they apply (the extent, starting at `index`, over which the filtered attribute set stays the
- * same — an empty run if none match).
+ * Fills an existing attribute list with the attributes set at a code unit that match a filter, and
+ * reports a range over which they stay the same.
+ *
+ * The previous contents of the list are released, and its storage is reused. If the list is not
+ * bound to the attribute registry of `text`, it is bound to it first. If the text has no attribute
+ * registry, the list is only cleared.
+ *
+ * The reported range contains the code unit and may begin before it. It is not necessarily the
+ * longest such range, as a neighboring range may hold the same attributes.
  *
  * @param text
- *      Text object.
- * @param filter
- *      The filter selecting which attributes to match, or `NULL` to select all attributes.
+ *      The text containing the code unit.
  * @param index
- *      Code-unit index to query. Must be less than the text's length.
- * @param outLength
- *      Receives the run length in code units.
- * @return
- *      A new, retained attribute list; the caller must release it via `SBAttributeListRelease`
- *      when done.
+ *      The index to the code unit. It must be less than the length of the text.
+ * @param attributeFilter
+ *      The attributes to copy. `NULL` copies all attributes.
+ * @param attributeList
+ *      The list to fill.
+ * @param effectiveOffset
+ *      On output, the index to the first code unit of the range. Pass `NULL` if not needed.
+ * @param effectiveLength
+ *      On output, the number of code units in the range. Pass `NULL` if not needed.
  */
-SB_PUBLIC SBAttributeListRef SBTextGetAttributes(SBTextRef text, const SBAttributeFilter *filter,
-    SBUInteger index, SBUInteger *outLength);
+SB_PUBLIC void SBTextGetAttributes(SBTextRef text, SBUInteger index,
+    const SBAttributeFilter *attributeFilter, SBAttributeListRef attributeList,
+    SBUInteger *effectiveOffset, SBUInteger *effectiveLength);
 
 /**
  * Creates a new uniform run iterator that can traverse runs of text that are simultaneously uniform

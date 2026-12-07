@@ -154,36 +154,60 @@ struct AttributeRun {
 static void verifyAttributeRuns(SBTextRef text, const SBAttributeFilter *filter,
     const vector<AttributeRun> &runs) {
     auto textLength = SBTextGetLength(text);
+    auto attributeList = SBAttributeListCreate();
+    vector<AttributeRun> actualRuns;
+
+    assert(attributeList != nullptr);
+
     SBUInteger index = 0;
-    size_t runIndex = 0;
 
     while (index < textLength) {
-        SBUInteger length = 0;
-        auto attributeList = SBTextGetAttributes(text, filter, index, &length);
+        SBUInteger effectiveOffset = SBInvalidIndex;
+        SBUInteger effectiveLength = 0;
+
+        // The same list is refilled for every range.
+        SBTextGetAttributes(text, index, filter, attributeList, &effectiveOffset, &effectiveLength);
         auto itemCount = SBAttributeListGetCount(attributeList);
 
-        if (itemCount > 0) {
-            auto &run = runs.at(runIndex);
-            map<SBAttributeID, AttributeValue> attributes;
+        // The range contains the code unit, and the next query starts after it.
+        assert(effectiveOffset <= index && index < effectiveOffset + effectiveLength);
+        auto rangeLength = effectiveOffset + effectiveLength - index;
+        map<SBAttributeID, AttributeValue> attributes;
 
-            for (SBUInteger attrIndex = 0; attrIndex < itemCount; attrIndex++) {
-                auto item = reinterpret_cast<const AttributeItem *>(
-                    SBAttributeListGetItem(attributeList, attrIndex));
-                attributes[item->attributeID] = item->attributeValue;
-            }
+        for (SBUInteger attrIndex = 0; attrIndex < itemCount; attrIndex++) {
+            auto item = reinterpret_cast<const AttributeItem *>(
+                SBAttributeListGetItem(attributeList, attrIndex));
+            attributes[item->attributeID] = item->attributeValue;
 
-            assert(index == run.index);
-            assert(length == run.length);
-            assert(attributes == run.attributes);
-
-            runIndex += 1;
+            // The value lookup agrees with the item.
+            auto value = SBAttributeListGetValue(attributeList, item->attributeID);
+            assert(value != nullptr);
+            assert(*static_cast<const AttributeValue *>(value) == item->attributeValue);
         }
 
-        SBAttributeListRelease(attributeList);
-        index += length;
+        if (!attributes.empty()) {
+            auto *last = actualRuns.empty() ? nullptr : &actualRuns.back();
+
+            // Extend the previous run if it ends here with the same attributes.
+            if (last && last->index + last->length == index && last->attributes == attributes) {
+                last->length += rangeLength;
+            } else {
+                actualRuns.push_back({ index, rangeLength, attributes });
+            }
+        }
+
+        index += rangeLength;
     }
 
-    assert(runIndex == runs.size());
+    assert(actualRuns.size() == runs.size());
+
+    for (size_t runIndex = 0; runIndex < runs.size(); runIndex++) {
+        assert(actualRuns[runIndex].index == runs[runIndex].index);
+        assert(actualRuns[runIndex].length == runs[runIndex].length);
+        assert(actualRuns[runIndex].attributes == runs[runIndex].attributes);
+    }
+
+    SBAttributeListRelease(attributeList);
 }
 
 static void verifyAttributeRuns(SBTextRef text, SBAttributeScope scope,
@@ -221,7 +245,7 @@ void TextTests::run() {
     testAttributeEdgeCases();
     testAttributeComplexScenarios();
     testAttributeAnyFilter();
-    testAttributeListRetainRelease();
+    testAttributeListReuse();
     testAttributeRegistry();
     testParagraphUserInfoProvider();
     testParagraphUserInfoInvalidation();
@@ -1677,30 +1701,157 @@ void TextTests::testAttributeAnyFilter() {
     }
 }
 
-void TextTests::testAttributeListRetainRelease() {
-    auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
-    assert(text != nullptr);
+struct CountedValue {
+    int refcount;
+    int liveTotal;
+};
 
-    auto content = "ABC";
-    SBTextAppendCodeUnits(text, content, 3);
+using CountedPointer = CountedValue *;
 
-    AttributeValue redColor = "red";
-    SBTextSetAttribute(text, 0, 3, AttributeID::Color, &redColor);
+static SBAttributeRegistryRef createCountingRegistry() {
+    const vector<SBAttributeInfo> attributes = {
+        {"first", 1, SBAttributeScopeCharacter},
+        {"second", 1, SBAttributeScopeCharacter}
+    };
+    SBAttributeValueProtocol protocol = {
+        nullptr,
+        [](const void *value) -> const void * {
+            (*static_cast<const CountedPointer *>(value))->refcount++;
+            return value;
+        },
+        [](const void *value) {
+            auto counted = *static_cast<const CountedPointer *>(value);
+            assert(counted->refcount > 0);
+            counted->refcount--;
+        }
+    };
 
-    SBUInteger length = 0;
-    auto attributes = SBTextGetAttributes(text, nullptr, 0, &length);
-    assert(attributes != nullptr);
-    assert(SBAttributeListGetCount(attributes) == 1);
+    return SBAttributeRegistryCreate(attributes.data(), attributes.size(),
+        sizeof(CountedPointer), &protocol);
+}
 
-    auto retained = SBAttributeListRetain(attributes);
-    assert(retained == attributes);
+void TextTests::testAttributeListReuse() {
+    auto registry = createCountingRegistry();
+    auto config = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(config, registry);
 
-    // Releasing once must not free the list -- it is still reachable through the extra retain.
-    SBAttributeListRelease(attributes);
+    auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    SBTextAppendCodeUnits(text, "ABCDEF", 6);
+
+    CountedValue red = { 0, 0 };
+    CountedValue blue = { 0, 0 };
+    CountedPointer redPointer = &red;
+    CountedPointer bluePointer = &blue;
+
+    auto first = SBAttributeRegistryGetAttributeID(registry, "first");
+    auto second = SBAttributeRegistryGetAttributeID(registry, "second");
+
+    SBTextSetAttribute(text, 0, 3, first, &redPointer);
+    SBTextSetAttribute(text, 3, 3, first, &bluePointer);
+    SBTextSetAttribute(text, 0, 6, second, &redPointer);
+
+    auto redHeldByText = red.refcount;
+    auto blueHeldByText = blue.refcount;
+    assert(redHeldByText > 0 && blueHeldByText > 0);
+
+    auto list = SBAttributeListCreate();
+    assert(list != nullptr);
+    assert(SBAttributeListGetCount(list) == 0);
+    assert(SBAttributeListGetValue(list, first) == nullptr);
+
+    // Clearing an unbound list is harmless.
+    SBAttributeListClear(list);
+
+    SBUInteger effectiveOffset = SBInvalidIndex;
+    SBUInteger effectiveLength = 0;
+
+    // Filling retains the copied values, and reports the range of the stored attributes.
+    SBTextGetAttributes(text, 0, nullptr, list, &effectiveOffset, &effectiveLength);
+    assert(SBAttributeListGetCount(list) == 2);
+    assert(effectiveOffset == 0 && effectiveLength == 3);
+    assert(red.refcount == redHeldByText + 2);
+    assert(*static_cast<const CountedPointer *>(SBAttributeListGetValue(list, first)) == &red);
+
+    // Refilling releases the previous values before retaining the new ones.
+    SBTextGetAttributes(text, 3, nullptr, list, nullptr, nullptr);
+    assert(SBAttributeListGetCount(list) == 2);
+    assert(red.refcount == redHeldByText + 1);
+    assert(blue.refcount == blueHeldByText + 1);
+    assert(*static_cast<const CountedPointer *>(SBAttributeListGetValue(list, first)) == &blue);
+
+    // An ID filter selects a single attribute.
+    SBAttributeFilter idFilter = { second, SBAttributeGroupNone, SBAttributeScopeAny };
+    SBTextGetAttributes(text, 3, &idFilter, list, nullptr, nullptr);
+    assert(SBAttributeListGetCount(list) == 1);
+    assert(SBAttributeListGetItem(list, 0)->attributeID == second);
+    assert(SBAttributeListGetValue(list, first) == nullptr);
+    assert(red.refcount == redHeldByText + 1);
+    assert(blue.refcount == blueHeldByText);
+
+    // A group filter that matches nothing leaves the list empty.
+    SBAttributeFilter groupFilter = { SBAttributeIDNone, 7, SBAttributeScopeAny };
+    SBTextGetAttributes(text, 3, &groupFilter, list, nullptr, nullptr);
+    assert(SBAttributeListGetCount(list) == 0);
+    assert(red.refcount == redHeldByText);
+
+    // The range may begin before the code unit.
+    SBTextGetAttributes(text, 5, &idFilter, list, &effectiveOffset, &effectiveLength);
+    assert(effectiveOffset == 3 && effectiveLength == 3);
+
+    // Either part of the range may be left out.
+    effectiveOffset = SBInvalidIndex;
+    SBTextGetAttributes(text, 4, nullptr, list, &effectiveOffset, nullptr);
+    assert(effectiveOffset == 3);
+    effectiveLength = 0;
+    SBTextGetAttributes(text, 4, nullptr, list, nullptr, &effectiveLength);
+    assert(effectiveLength == 3);
+
+    // Values in the list outlive edits of the text.
+    SBTextGetAttributes(text, 0, nullptr, list, nullptr, nullptr);
+    SBTextDeleteCodeUnits(text, 0, 6);
+    assert(SBAttributeListGetCount(list) == 2);
+    assert(*static_cast<const CountedPointer *>(SBAttributeListGetValue(list, first)) == &red);
+    assert(*static_cast<const CountedPointer *>(SBAttributeListGetValue(list, second)) == &red);
+
+    // Clearing releases the values but keeps the list usable.
+    auto redBeforeClear = red.refcount;
+    SBAttributeListClear(list);
+    assert(SBAttributeListGetCount(list) == 0);
+    assert(red.refcount == redBeforeClear - 2);
+
+    // Filling from a text with another registry rebinds the list, releasing its previous values
+    // through the previous registry.
+    auto otherText = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(otherText, "XY", 2);
+    AttributeValue greenColor = "green";
+    SBTextSetAttribute(otherText, 0, 2, AttributeID::Color, &greenColor);
+
+    SBTextAppendCodeUnits(text, "Z", 1);
+    SBTextSetAttribute(text, 0, 1, first, &redPointer);
+    SBTextGetAttributes(text, 0, nullptr, list, nullptr, nullptr);
+    assert(SBAttributeListGetCount(list) == 1);
+
+    auto redBeforeRebind = red.refcount;
+    SBTextGetAttributes(otherText, 0, nullptr, list, nullptr, nullptr);
+    assert(red.refcount == redBeforeRebind - 1);
+    assert(SBAttributeListGetCount(list) == 1);
+    assert(*static_cast<const AttributeValue *>(
+        SBAttributeListGetValue(list, AttributeID::Color)) == greenColor);
+
+    // A retained list stays alive until its last release.
+    auto retained = SBAttributeListRetain(list);
+    assert(retained == list);
+    SBAttributeListRelease(list);
     assert(SBAttributeListGetCount(retained) == 1);
-
     SBAttributeListRelease(retained);
+
+    SBTextRelease(otherText);
     SBTextRelease(text);
+    assert(red.refcount == 0);
+    assert(blue.refcount == 0);
+
+    SBTextConfigRelease(config);
+    SBAttributeRegistryRelease(registry);
 }
 
 void TextTests::testAttributeRegistry() {
