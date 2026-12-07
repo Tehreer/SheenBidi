@@ -40,20 +40,15 @@
 #include "CodepointSequenceTests.h"
 #include "CodepointTests.h"
 #include "GeneralCategoryLookupTests.h"
-#include "LogicalRunIteratorTests.h"
 #include "MirrorLookupTests.h"
 #include "OnceTests.h"
-#include "ParagraphIteratorTests.h"
 #include "RunQueueTests.h"
 #include "ScriptLocatorTests.h"
 #include "ScriptLookupTests.h"
-#include "ScriptRunIteratorTests.h"
 #include "ScriptTests.h"
 #include "TextRunTests.h"
 #include "TextTests.h"
 #include "ThreadLocalStorageTests.h"
-#include "UniformRunIteratorTests.h"
-#include "VisualRunIteratorTests.h"
 
 using namespace std;
 using namespace SheenBidi;
@@ -86,18 +81,13 @@ int main(int argc, const char *argv[]) {
     BracketQueueTests bracketQueueTests;
     CodepointTests codepointTests(unicodeData, bidiBrackets);
     CodepointSequenceTests codepointSequenceTests;
-    LogicalRunIteratorTests logicalRunIteratorTests;
     OnceTests onceTests;
-    ParagraphIteratorTests paragraphIteratorTests;
     RunQueueTests runQueueTests;
     ScriptLocatorTests scriptLocatorTests;
-    ScriptRunIteratorTests scriptRunIteratorTests;
     ScriptTests scriptTests;
     TextRunTests textRunTests;
     TextTests textTests;
     ThreadLocalStorageTests threadLocalStorageTests;
-    UniformRunIteratorTests uniformRunIteratorTests;
-    VisualRunIteratorTests visualRunIteratorTests;
 
     cout << "Testing SheenBidi " << SBVersionGetString() << endl;
     cout << endl;
@@ -114,18 +104,13 @@ int main(int argc, const char *argv[]) {
     bracketQueueTests.run();
     codepointTests.run();
     codepointSequenceTests.run();
-    logicalRunIteratorTests.run();
     onceTests.run();
-    paragraphIteratorTests.run();
     runQueueTests.run();
     scriptLocatorTests.run();
-    scriptRunIteratorTests.run();
     scriptTests.run();
     textRunTests.run();
     textTests.run();
     threadLocalStorageTests.run();
-    uniformRunIteratorTests.run();
-    visualRunIteratorTests.run();
 
     cout << "Finished." << endl;
 

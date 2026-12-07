@@ -35,7 +35,6 @@
 #include <SheenBidi/SBScriptLocator.h>
 #include <SheenBidi/SBText.h>
 #include <SheenBidi/SBTextConfig.h>
-#include <SheenBidi/SBTextIterators.h>
 #include <SheenBidi/SBTextType.h>
 #include <SheenBidi/SBVersion.h>
 

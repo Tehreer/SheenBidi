@@ -114,9 +114,8 @@ const SBAttributeID AttributeID::Alignment = SBAttributeRegistryGetAttributeID(
  * for invalidated paragraphs, distinct paragraphs get distinct values, untouched paragraphs keep
  * their identity, and retain/release balance exactly (no leak, no double release). Each test below
  * owns its own local ProviderState and its own local retain/release/provider lambdas rather than
- * sharing any file-scope mutable state; `UserInfoValue::state` is a back-reference so the release
- * lambda (which, unlike the provider, has no context parameter) can still find that test's local
- * counters.
+ * sharing any file-scope mutable state; `UserInfoValue::state` is a back-reference to that test's
+ * local counters, so a value can update them when it is freed.
  * ========================================================================== */
 
 struct ProviderState;
@@ -242,7 +241,6 @@ void TextTests::run() {
     testGetResolvedLevels();
     testGetParagraphInfo();
     testCodeUnitAccessors();
-    testIterators();
     testEditingSession();
     testEdgeCases();
     testInvalidOperations();
@@ -643,34 +641,6 @@ void TextTests::testCodeUnitAccessors() {
         SBAttributeListRelease(list);
         SBTextRelease(text);
     }
-}
-
-void TextTests::testIterators() {
-    auto testText = "Test text for iterators";
-    auto text = SBTextCreate(testText, 23, SBStringEncodingUTF8, DefaultTextConfig);
-    assert(text != nullptr);
-
-    // Test paragraph iterator
-    auto paragraphIterator = SBTextCreateParagraphIterator(text);
-    assert(paragraphIterator != nullptr);
-    SBParagraphIteratorRelease(paragraphIterator);
-
-    // Test logical run iterator
-    auto logicalRunIterator = SBTextCreateLogicalRunIterator(text);
-    assert(logicalRunIterator != nullptr);
-    SBLogicalRunIteratorRelease(logicalRunIterator);
-
-    // Test script run iterator
-    auto scriptRunIterator = SBTextCreateScriptRunIterator(text);
-    assert(scriptRunIterator != nullptr);
-    SBScriptRunIteratorRelease(scriptRunIterator);
-
-    // Test uniform run iterator
-    auto uniformRunIterator = SBTextCreateUniformRunIterator(text);
-    assert(uniformRunIterator != nullptr);
-    SBUniformRunIteratorRelease(uniformRunIterator);
-
-    SBTextRelease(text);
 }
 
 void TextTests::testEditingSession() {
@@ -1775,7 +1745,7 @@ void TextTests::testAttributeAnyFilter() {
         SBTextRelease(text);
     }
 
-    // Equal adjacent character-scoped values must merge into a single run under the Any filter,
+    // Equal adjacent character-scoped values must merge into a single run under a NULL filter,
     // exactly as under an explicit collection filter.
     {
         auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
@@ -2041,17 +2011,14 @@ void TextTests::testParagraphUserInfoProvider() {
     assert(static_cast<const UserInfoValue *>(firstInfo.userInfo)->tag
         != static_cast<const UserInfoValue *>(secondInfo.userInfo)->tag);
 
-    // Also surfaced through the paragraph iterator, not just SBTextGetParagraphInfo.
-    auto iterator = SBTextCreateParagraphIterator(text);
-    auto current = SBParagraphIteratorGetCurrent(iterator);
+    // Paragraphs can be walked by jumping from one paragraph's end to the next.
+    SBParagraphInfo walkedInfo;
+    SBTextGetParagraphInfo(text, 0, &walkedInfo);
+    assert(walkedInfo.userInfo == firstInfo.userInfo);
 
-    assert(SBParagraphIteratorMoveNext(iterator));
-    assert(current->userInfo == firstInfo.userInfo);
-
-    assert(SBParagraphIteratorMoveNext(iterator));
-    assert(current->userInfo == secondInfo.userInfo);
-
-    SBParagraphIteratorRelease(iterator);
+    SBTextGetParagraphInfo(text, walkedInfo.offset + walkedInfo.length, &walkedInfo);
+    assert(walkedInfo.offset == 17);
+    assert(walkedInfo.userInfo == secondInfo.userInfo);
 
     // A provider that returns NULL leaves the paragraph's userInfo unset, without crashing later
     // queries.

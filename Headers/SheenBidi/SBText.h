@@ -27,12 +27,21 @@
 #include <SheenBidi/SBRun.h>
 #include <SheenBidi/SBScript.h>
 #include <SheenBidi/SBTextConfig.h>
-#include <SheenBidi/SBTextIterators.h>
 #include <SheenBidi/SBTextType.h>
 
 #if SB_TEXT_API_SUPPORTED
 
 SB_EXTERN_C_BEGIN
+
+/**
+ * Information of a paragraph in a text.
+ */
+typedef struct _SBParagraphInfo {
+    SBUInteger offset;      /**< The index to the first code unit of the paragraph. */
+    SBUInteger length;      /**< The number of code units covering the length of the paragraph. */
+    SBLevel baseLevel;      /**< The base level of the paragraph. */
+    const void *userInfo;   /**< The user info of the paragraph, or `NULL` if unset. */
+} SBParagraphInfo;
 
 /**
  * Constants that specify which changes end a run.
@@ -449,82 +458,6 @@ SB_PUBLIC void SBTextGetAttributes(SBTextRef text, SBUInteger index,
  */
 SB_PUBLIC void SBTextEnumerateVisualRuns(SBTextRef text, SBUInteger lineOffset,
     SBUInteger lineLength, SBTextVisualRunFunc func, void *info);
-
-/* ----------------------------------
- * Iterators
- * ---------------------------------- */
-
-/**
- * Creates a new paragraph iterator that can traverse all paragraphs in the text object.
- *
- * The iterator starts before the first paragraph and must be advanced with
- * `SBParagraphIteratorMoveNext`.
- *
- * @param text
- *      Text object.
- * @return
- *      Paragraph iterator on success, `NULL` on failure.
- */
-SB_PUBLIC SBParagraphIteratorRef SBTextCreateParagraphIterator(SBTextRef text);
-
-/**
- * Creates a new logical run iterator that can traverse all bidirectional level runs in logical
- * order.
- *
- * Logical runs represent contiguous sequences of text with the same resolved bidirectional level.
- *
- * @param text
- *      Text object.
- * @return
- *      Logical run iterator on success, `NULL` on failure.
- */
-SB_PUBLIC SBLogicalRunIteratorRef SBTextCreateLogicalRunIterator(SBTextRef text);
-
-/**
- * Creates a new script run iterator that can traverse all script runs in the text.
- *
- * Script runs represent contiguous sequences of text with the same Unicode script property.
- *
- * @param text
- *      Text object.
- * @return
- *      Script run iterator on success, `NULL` on failure.
- */
-SB_PUBLIC SBScriptRunIteratorRef SBTextCreateScriptRunIterator(SBTextRef text);
-
-/**
- * Creates a new uniform run iterator that can traverse runs of text that are simultaneously uniform
- * in bidirectional embedding level, script, and a caller-specified attribute filter.
- *
- * Each run is the intersection of the corresponding logical run, script run, and attribute run,
- * making it the finest-grained unit that can be safely processed as one piece (for example, handed
- * to a text shaping engine). Initially, the iterator selects all attributes; use
- * `SBUniformRunIteratorSetupFilter` to filter by attribute ID or group/scope.
- *
- * @param text
- *      Text object.
- * @return
- *      Uniform run iterator on success, `NULL` on failure.
- */
-SB_PUBLIC SBUniformRunIteratorRef SBTextCreateUniformRunIterator(SBTextRef text);
-
-/**
- * Creates a new visual run iterator that can traverse bidirectional runs in visual order for a
- * specific line range.
- *
- * Visual runs represent text as it should appear on screen after bidirectional reordering.
- *
- * @param text
- *      Text object.
- * @param index
- *      Start index of the line (in code units).
- * @param length
- *      Length of the line (in code units).
- * @return
- *      Visual run iterator on success, `NULL` on failure.
- */
-SB_PUBLIC SBVisualRunIteratorRef SBTextCreateVisualRunIterator(SBTextRef text, SBUInteger index,
-    SBUInteger length);
 
 /* ----------------------------------
  * Mutable Text

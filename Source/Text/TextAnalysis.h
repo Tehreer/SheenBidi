@@ -25,7 +25,7 @@
 #include <SheenBidi/SBScript.h>
 #include <SheenBidi/SBScriptLocator.h>
 #include <SheenBidi/SBTextConfig.h>
-#include <SheenBidi/SBTextIterators.h>
+#include <SheenBidi/SBText.h>
 #include <SheenBidi/SBTextType.h>
 
 #include <Core/List.h>

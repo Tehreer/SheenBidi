@@ -44,7 +44,6 @@ DEBUG_SOURCES = \
     $(SOURCE_DIR)/API/SBScriptLocator.c \
     $(SOURCE_DIR)/API/SBText.c \
     $(SOURCE_DIR)/API/SBTextConfig.c \
-    $(SOURCE_DIR)/API/SBTextIterators.c \
     $(SOURCE_DIR)/Core/List.c \
     $(SOURCE_DIR)/Core/Memory.c \
     $(SOURCE_DIR)/Core/Object.c \

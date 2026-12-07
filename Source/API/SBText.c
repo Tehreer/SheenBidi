@@ -27,7 +27,6 @@
 #include <API/SBLine.h>
 #include <API/SBParagraph.h>
 #include <API/SBTextConfig.h>
-#include <API/SBTextIterators.h>
 #include <Core/List.h>
 #include <Core/Object.h>
 #include <Text/AttributeDictionary.h>
@@ -608,38 +607,6 @@ void SBTextEnumerateVisualRuns(SBTextRef text, SBUInteger lineOffset, SBUInteger
             paragraphIndex -= 1;
         }
     }
-}
-
-SBParagraphIteratorRef SBTextCreateParagraphIterator(SBTextRef text)
-{
-    return SBParagraphIteratorCreate(text);
-}
-
-SBLogicalRunIteratorRef SBTextCreateLogicalRunIterator(SBTextRef text)
-{
-    return SBLogicalRunIteratorCreate(text);
-}
-
-SBScriptRunIteratorRef SBTextCreateScriptRunIterator(SBTextRef text)
-{
-    return SBScriptRunIteratorCreate(text);
-}
-
-SBUniformRunIteratorRef SBTextCreateUniformRunIterator(SBTextRef text)
-{
-    return SBUniformRunIteratorCreate(text);
-}
-
-SBVisualRunIteratorRef SBTextCreateVisualRunIterator(SBTextRef text,
-    SBUInteger index, SBUInteger length)
-{
-    SBVisualRunIteratorRef iterator = SBVisualRunIteratorCreate(text);
-
-    if (iterator) {
-        SBVisualRunIteratorReset(iterator, index, length);
-    }
-
-    return iterator;
 }
 
 /* =========================================================================

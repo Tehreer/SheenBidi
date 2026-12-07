@@ -45,7 +45,6 @@ sheenbidi_headers = files(
   'Headers/SheenBidi/SBScriptLocator.h',
   'Headers/SheenBidi/SBText.h',
   'Headers/SheenBidi/SBTextConfig.h',
-  'Headers/SheenBidi/SBTextIterators.h',
   'Headers/SheenBidi/SBTextType.h',
   'Headers/SheenBidi/SBVersion.h',
   'Headers/SheenBidi/SheenBidi.h'
@@ -67,7 +66,6 @@ internal_headers = files(
   'Source/API/SBScriptLocator.h',
   'Source/API/SBText.h',
   'Source/API/SBTextConfig.h',
-  'Source/API/SBTextIterators.h',
   'Source/Core/AtomicFlag.h',
   'Source/Core/AtomicPointer.h',
   'Source/Core/AtomicUInt.h',
@@ -116,7 +114,6 @@ else
     'Source/API/SBScriptLocator.c',
     'Source/API/SBText.c',
     'Source/API/SBTextConfig.c',
-    'Source/API/SBTextIterators.c',
     'Source/Core/List.c',
     'Source/Core/Memory.c',
     'Source/Core/Object.c',
@@ -337,18 +334,6 @@ if build_tests
         'Tests/AttributeManagerTests.h',
         'Tests/AttributeManagerTests.cpp'
       ],
-      'LogicalRunIteratorTests': [
-        'Tests/LogicalRunIteratorTests.h',
-        'Tests/LogicalRunIteratorTests.cpp'
-      ],
-      'ParagraphIteratorTests': [
-        'Tests/ParagraphIteratorTests.h',
-        'Tests/ParagraphIteratorTests.cpp'
-      ],
-      'ScriptRunIteratorTests': [
-        'Tests/ScriptRunIteratorTests.h',
-        'Tests/ScriptRunIteratorTests.cpp'
-      ],
       'TextRunTests': [
         'Tests/TextRunTests.h',
         'Tests/TextRunTests.cpp'
@@ -356,14 +341,6 @@ if build_tests
       'TextTests': [
         'Tests/TextTests.h',
         'Tests/TextTests.cpp'
-      ],
-      'UniformRunIteratorTests': [
-        'Tests/UniformRunIteratorTests.h',
-        'Tests/UniformRunIteratorTests.cpp'
-      ],
-      'VisualRunIteratorTests': [
-        'Tests/VisualRunIteratorTests.h',
-        'Tests/VisualRunIteratorTests.cpp'
       ]
     }
   endif

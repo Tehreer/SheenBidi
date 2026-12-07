@@ -42,7 +42,6 @@ private:
     void testGetResolvedLevels();
     void testGetParagraphInfo();
     void testCodeUnitAccessors();
-    void testIterators();
     void testEditingSession();
     void testEdgeCases();
     void testInvalidOperations();

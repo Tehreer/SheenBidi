@@ -30,7 +30,7 @@ SBCodepointSequence → SBAlgorithm → SBParagraph → SBLine → SBRun
 | `Source/Text/` | Experimental text API internals |
 | `Source/Script/` | Script resolution |
 | `Source/SheenBidi.c` | Unity-build aggregator |
-| `Tests/` | C++14 test harness (24 suites) |
+| `Tests/` | C++14 test harness (19 suites) |
 | `Tools/` | Build-time tools: Parser (Unicode data files), Generator (regenerates `Source/Data/`) |
 
 **Header duality:** Public declarations live in `Headers/SheenBidi/SB*.h`. Internal struct layouts and helpers live in `Source/API/SB*.h` and other `Source/*/` headers. Never expose internal struct definitions in public headers.
@@ -279,7 +279,7 @@ meson test -C builddir --print-errorlogs
 |------|--------|
 | `SB_CONFIG_UNITY=ON` (default) | Single translation unit via `Source/SheenBidi.c` — CMake/Meson **skip building test targets entirely** when this is on |
 | `SB_CONFIG_UNITY=OFF` | Per-file compilation — required for running tests |
-| `SB_CONFIG_EXPERIMENTAL_TEXT_API` | Enables text editing API and 8 additional test suites |
+| `SB_CONFIG_EXPERIMENTAL_TEXT_API` | Enables text editing API and 3 additional test suites |
 | `SB_CONFIG_DLL_EXPORT` / `SB_CONFIG_DLL_IMPORT` | Windows shared library export/import |
 
 Tests require `Tools/Unicode/` data passed as `argv[1]`.

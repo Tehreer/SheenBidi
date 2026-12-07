@@ -98,7 +98,6 @@ set(SHEENBIDI_HEADERS
   Headers/SheenBidi/SBScriptLocator.h
   Headers/SheenBidi/SBText.h
   Headers/SheenBidi/SBTextConfig.h
-  Headers/SheenBidi/SBTextIterators.h
   Headers/SheenBidi/SBTextType.h
   Headers/SheenBidi/SBVersion.h
 )
@@ -214,13 +213,8 @@ if(BUILD_TESTS)
   if(BUILD_TEXT_API)
     list(APPEND TEST_TARGETS
       AttributeManagerTests
-      LogicalRunIteratorTests
-      ParagraphIteratorTests
-      ScriptRunIteratorTests
       TextRunTests
       TextTests
-      UniformRunIteratorTests
-      VisualRunIteratorTests
     )
   endif()
 
@@ -264,10 +258,6 @@ if(BUILD_TESTS)
     Tests/GeneralCategoryLookupTests.h
     Tests/GeneralCategoryLookupTests.cpp
   )
-  set(LogicalRunIteratorTests
-    Tests/LogicalRunIteratorTests.h
-    Tests/LogicalRunIteratorTests.cpp
-  )
   set(MirrorLookupTests
     Tests/MirrorLookupTests.h
     Tests/MirrorLookupTests.cpp
@@ -275,10 +265,6 @@ if(BUILD_TESTS)
   set(OnceTests
     Tests/OnceTests.h
     Tests/OnceTests.cpp
-  )
-  set(ParagraphIteratorTests
-    Tests/ParagraphIteratorTests.h
-    Tests/ParagraphIteratorTests.cpp
   )
   set(RunQueueTests
     Tests/RunQueueTests.h
@@ -291,10 +277,6 @@ if(BUILD_TESTS)
   set(ScriptLookupTests
     Tests/ScriptLookupTests.h
     Tests/ScriptLookupTests.cpp
-  )
-  set(ScriptRunIteratorTests
-    Tests/ScriptRunIteratorTests.h
-    Tests/ScriptRunIteratorTests.cpp
   )
   set(ScriptTests
     Tests/ScriptTests.h
@@ -311,14 +293,6 @@ if(BUILD_TESTS)
   set(ThreadLocalStorageTests
     Tests/ThreadLocalStorageTests.h
     Tests/ThreadLocalStorageTests.cpp
-  )
-  set(UniformRunIteratorTests
-    Tests/UniformRunIteratorTests.h
-    Tests/UniformRunIteratorTests.cpp
-  )
-  set(VisualRunIteratorTests
-    Tests/VisualRunIteratorTests.h
-    Tests/VisualRunIteratorTests.cpp
   )
 
   set(COVERAGE_COMPILE_OPTIONS "")

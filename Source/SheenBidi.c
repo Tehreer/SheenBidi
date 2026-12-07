@@ -33,7 +33,6 @@
 #include <API/SBScriptLocator.c>
 #include <API/SBText.c>
 #include <API/SBTextConfig.c>
-#include <API/SBTextIterators.c>
 
 #include <Core/List.c>
 #include <Core/Memory.c>
