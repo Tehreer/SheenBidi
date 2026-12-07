@@ -412,8 +412,14 @@ SB_INTERNAL void TextAnalysisFlush(TextAnalysisRef analysis, TextBufferRef buffe
 
             paragraph->needsReanalysis = SBFalse;
         }
+    }
 
-        /* The user info of a paragraph is invalidated by an attribute change as well. */
+    /* Provide user infos only once every paragraph is analyzed, so that the provider can query any
+     * part of the text. The user info of a paragraph is invalidated by an attribute change as
+     * well. */
+    for (paragraphIndex = 0; paragraphIndex < paragraphCount; paragraphIndex++) {
+        TextParagraphRef paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
+
         ProvideParagraphUserInfoIfNeeded(analysis, paragraph);
     }
 }

@@ -217,6 +217,7 @@ if(BUILD_TESTS)
       LogicalRunIteratorTests
       ParagraphIteratorTests
       ScriptRunIteratorTests
+      TextRunTests
       TextTests
       UniformRunIteratorTests
       VisualRunIteratorTests
@@ -298,6 +299,10 @@ if(BUILD_TESTS)
   set(ScriptTests
     Tests/ScriptTests.h
     Tests/ScriptTests.cpp
+  )
+  set(TextRunTests
+    Tests/TextRunTests.h
+    Tests/TextRunTests.cpp
   )
   set(TextTests
     Tests/TextTests.h

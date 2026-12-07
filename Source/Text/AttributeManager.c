@@ -843,7 +843,9 @@ SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringID(AttributeManager
     const void *initialValue;
 
     /* Clear output dictionary before populating */
-    AttributeDictionaryClear(output);
+    if (output) {
+        AttributeDictionaryClear(output);
+    }
 
     /* Check for the possibility of a next run first */
     if (*runStart >= rangeEnd) {
@@ -858,7 +860,9 @@ SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringID(AttributeManager
 
     if (initialValue) {
         /* Put the initial item to the output dictionary */
-        AttributeDictionaryPut(output, attributeID, initialValue, NULL);
+        if (output) {
+            AttributeDictionaryPut(output, attributeID, initialValue, NULL);
+        }
 
         /* Iterate while the attribute value remains the same */
         while (*runStart < rangeEnd) {
@@ -912,10 +916,13 @@ SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringCollection(Attribut
     SBAttributeScope filterScope, SBAttributeGroup filterGroup, AttributeDictionaryRef output)
 {
     SBUInteger entryIndex;
+    const AttributeEntry *firstEntry;
     const AttributeEntry *entry;
 
     /* Clear the output dictionary before populating */
-    AttributeDictionaryClear(output);
+    if (output) {
+        AttributeDictionaryClear(output);
+    }
 
     /* Check for the possibility of a next run first */
     if (*runStart >= rangeEnd) {
@@ -923,12 +930,14 @@ SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringCollection(Attribut
     }
 
     /* Get the first entry and filter its attributes */
-    entry = AttributeManagerFindEntry(manager, *runStart, &entryIndex, runStart);
-    AttributeDictionaryFilter(entry->attributes, filterScope, filterGroup, output);
+    firstEntry = AttributeManagerFindEntry(manager, *runStart, &entryIndex, runStart);
+    if (output) {
+        AttributeDictionaryFilter(firstEntry->attributes, filterScope, filterGroup, output);
+    }
 
     entryIndex += 1;
 
-    if (AttributeDictionaryIsEmpty(output)) {
+    if (!AttributeDictionaryMatchAny(firstEntry->attributes, filterScope, filterGroup)) {
         /* Iterate while no matching attributes exist */
         while (*runStart < rangeEnd) {
             entry = ListGetRef(&manager->_entries, entryIndex);
@@ -947,7 +956,8 @@ SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringCollection(Attribut
             entry = ListGetRef(&manager->_entries, entryIndex);
 
             /* Stop if filtered attributes change */
-            if (!AttributeDictionaryMatchAll(entry->attributes, filterScope, filterGroup, output)) {
+            if (!AttributeDictionaryMatchAll(entry->attributes, filterScope, filterGroup,
+                    firstEntry->attributes)) {
                 break;
             }
 

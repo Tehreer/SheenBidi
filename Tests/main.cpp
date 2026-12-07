@@ -49,6 +49,7 @@
 #include "ScriptLookupTests.h"
 #include "ScriptRunIteratorTests.h"
 #include "ScriptTests.h"
+#include "TextRunTests.h"
 #include "TextTests.h"
 #include "ThreadLocalStorageTests.h"
 #include "UniformRunIteratorTests.h"
@@ -92,6 +93,7 @@ int main(int argc, const char *argv[]) {
     ScriptLocatorTests scriptLocatorTests;
     ScriptRunIteratorTests scriptRunIteratorTests;
     ScriptTests scriptTests;
+    TextRunTests textRunTests;
     TextTests textTests;
     ThreadLocalStorageTests threadLocalStorageTests;
     UniformRunIteratorTests uniformRunIteratorTests;
@@ -119,6 +121,7 @@ int main(int argc, const char *argv[]) {
     scriptLocatorTests.run();
     scriptRunIteratorTests.run();
     scriptTests.run();
+    textRunTests.run();
     textTests.run();
     threadLocalStorageTests.run();
     uniformRunIteratorTests.run();

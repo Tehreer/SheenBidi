@@ -33,6 +33,21 @@
 
 SB_EXTERN_C_BEGIN
 
+/**
+ * Constants that specify which changes end a run.
+ */
+enum {
+    SBTextRunBoundaryParagraph = 0x01,  /**< A run ends at the end of its paragraph. */
+    SBTextRunBoundaryLevel     = 0x02,  /**< A run ends where the resolved level changes. */
+    SBTextRunBoundaryScript    = 0x04,  /**< A run ends where the script changes. */
+    SBTextRunBoundaryAttribute = 0x08,  /**< A run ends where a selected attribute changes. */
+    SBTextRunBoundaryAll       = 0x0F   /**< All of the above. */
+};
+/**
+ * A type to represent a combination of `SBTextRunBoundary...` constants.
+ */
+typedef SBUInt8 SBTextRunBoundary;
+
 /* ----------------------------------
  * Creation
  * ---------------------------------- */
@@ -276,8 +291,98 @@ SB_PUBLIC void SBTextGetParagraphInfo(SBTextRef text, SBUInteger index,
     SBParagraphInfo *paragraphInfo);
 
 /* ----------------------------------
- * Attributes
+ * Runs
  * ---------------------------------- */
+
+/**
+ * Returns the length of the run starting at a code unit, searching no further than a given length,
+ * along with the resolved level, the script and the attributes of the run.
+ *
+ * Without `SBTextRunBoundaryParagraph`, a run continues into the next paragraph as long as every
+ * other requested property stays the same. A property whose boundary is not requested is still
+ * reported, but it is the property of the code unit at `index` only.
+ *
+ * In a batch of edits, only `SBTextRunBoundaryParagraph` and `SBTextRunBoundaryAttribute` may be
+ * requested, as resolved levels and scripts are updated when the batch ends. The resolved level is
+ * then reported as `SBLevelInvalid`, and the script as `SBScriptNil`.
+ *
+ * @param text
+ *      The text containing the run.
+ * @param index
+ *      The index to the first code unit of the run. It must be less than the length of the text.
+ * @param maxLength
+ *      The largest length to return. The search stops at `index + maxLength`, which bounds the
+ *      cost of the call. It must be at least 1. A value reaching past the end of the text is
+ *      clamped to the end.
+ * @param boundaries
+ *      The changes that end the run.
+ * @param attributeFilter
+ *      The attributes whose changes end the run if `boundaries` contains
+ *      `SBTextRunBoundaryAttribute`, and that are copied to `attributeList`. `NULL` selects all
+ *      attributes.
+ * @param resolvedLevel
+ *      On output, the resolved level of the run, before any reordering of lines. Pass `NULL` if not
+ *      needed.
+ * @param script
+ *      On output, the script of the run. Pass `NULL` if not needed.
+ * @param attributeList
+ *      An existing list to fill with the attributes of the run, in the same way as
+ *      `SBTextGetAttributes`. Pass `NULL` if not needed.
+ * @return
+ *      The number of code units, starting at `index`, up to the first requested change or
+ *      `maxLength`, whichever comes first. It is at least 1.
+ */
+SB_PUBLIC SBUInteger SBTextGetRunInfo(SBTextRef text, SBUInteger index, SBUInteger maxLength,
+    SBTextRunBoundary boundaries, const SBAttributeFilter *attributeFilter,
+    SBLevel *resolvedLevel, SBScript *script, SBAttributeListRef attributeList);
+
+/**
+ * Returns the resolved level of the code unit at an index.
+ *
+ * @param text
+ *      The text containing the code unit. It must not be in a batch of edits.
+ * @param index
+ *      The index to the code unit. It must be less than the length of the text.
+ * @return
+ *      The resolved level of the code unit.
+ */
+SB_PUBLIC SBLevel SBTextGetResolvedLevelAtIndex(SBTextRef text, SBUInteger index);
+
+/**
+ * Returns the script of the code unit at an index.
+ *
+ * @param text
+ *      The text containing the code unit. It must not be in a batch of edits.
+ * @param index
+ *      The index to the code unit. It must be less than the length of the text.
+ * @return
+ *      The script of the code unit.
+ */
+SB_PUBLIC SBScript SBTextGetScriptAtIndex(SBTextRef text, SBUInteger index);
+
+/**
+ * Returns the value of one attribute at a code unit, without copying it, and reports a range over
+ * which it stays the same.
+ *
+ * The reported range contains the code unit and may begin before it. It is not necessarily the
+ * longest such range, as a neighboring range may hold the same value.
+ *
+ * @param text
+ *      The text containing the code unit.
+ * @param index
+ *      The index to the code unit. It must be less than the length of the text.
+ * @param attributeID
+ *      The ID of the attribute.
+ * @param effectiveOffset
+ *      On output, the index to the first code unit of the range. Pass `NULL` if not needed.
+ * @param effectiveLength
+ *      On output, the number of code units in the range. Pass `NULL` if not needed.
+ * @return
+ *      A pointer to the bytes of the value, or `NULL` if the attribute is not set there. It is
+ *      valid until the text is next edited or released.
+ */
+SB_PUBLIC const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index,
+    SBAttributeID attributeID, SBUInteger *effectiveOffset, SBUInteger *effectiveLength);
 
 /**
  * Fills an existing attribute list with the attributes set at a code unit that match a filter, and

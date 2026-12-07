@@ -154,60 +154,69 @@ struct AttributeRun {
 static void verifyAttributeRuns(SBTextRef text, const SBAttributeFilter *filter,
     const vector<AttributeRun> &runs) {
     auto textLength = SBTextGetCodeUnitCount(text);
-    auto attributeList = SBAttributeListCreate();
-    vector<AttributeRun> actualRuns;
-
-    assert(attributeList != nullptr);
-
+    auto runList = SBAttributeListCreate();
+    auto pointList = SBAttributeListCreate();
     SBUInteger index = 0;
+    size_t runIndex = 0;
+
+    assert(runList != nullptr && pointList != nullptr);
 
     while (index < textLength) {
+        // The same list is refilled for every run.
+        auto length = SBTextGetRunInfo(text, index, textLength - index,
+            SBTextRunBoundaryAttribute, filter, nullptr, nullptr, runList);
+        auto itemCount = SBAttributeListGetCount(runList);
+        assert(length > 0);
+
+        // The attributes at the start of the run agree, over a stored range inside the run.
         SBUInteger effectiveOffset = SBInvalidIndex;
         SBUInteger effectiveLength = 0;
+        SBTextGetAttributes(text, index, filter, pointList, &effectiveOffset, &effectiveLength);
+        assert(SBAttributeListGetCount(pointList) == itemCount);
+        assert(effectiveOffset == index);
+        assert(effectiveLength > 0 && effectiveLength <= length);
 
-        // The same list is refilled for every range.
-        SBTextGetAttributes(text, index, filter, attributeList, &effectiveOffset, &effectiveLength);
-        auto itemCount = SBAttributeListGetCount(attributeList);
+        if (itemCount > 0) {
+            auto &run = runs.at(runIndex);
+            map<SBAttributeID, AttributeValue> attributes;
 
-        // The range contains the code unit, and the next query starts after it.
-        assert(effectiveOffset <= index && index < effectiveOffset + effectiveLength);
-        auto rangeLength = effectiveOffset + effectiveLength - index;
-        map<SBAttributeID, AttributeValue> attributes;
+            for (SBUInteger attrIndex = 0; attrIndex < itemCount; attrIndex++) {
+                auto item = reinterpret_cast<const AttributeItem *>(
+                    SBAttributeListGetItem(runList, attrIndex));
+                attributes[item->attributeID] = item->attributeValue;
 
-        for (SBUInteger attrIndex = 0; attrIndex < itemCount; attrIndex++) {
-            auto item = reinterpret_cast<const AttributeItem *>(
-                SBAttributeListGetItem(attributeList, attrIndex));
-            attributes[item->attributeID] = item->attributeValue;
+                // The value lookup agrees with the item, and with the other getters.
+                auto value = SBAttributeListGetValue(runList, item->attributeID);
+                assert(value != nullptr);
+                assert(*static_cast<const AttributeValue *>(value) == item->attributeValue);
 
-            // The value lookup agrees with the item.
-            auto value = SBAttributeListGetValue(attributeList, item->attributeID);
-            assert(value != nullptr);
-            assert(*static_cast<const AttributeValue *>(value) == item->attributeValue);
-        }
+                auto pointValue = SBAttributeListGetValue(pointList, item->attributeID);
+                assert(pointValue != nullptr);
+                assert(*static_cast<const AttributeValue *>(pointValue) == item->attributeValue);
 
-        if (!attributes.empty()) {
-            auto *last = actualRuns.empty() ? nullptr : &actualRuns.back();
-
-            // Extend the previous run if it ends here with the same attributes.
-            if (last && last->index + last->length == index && last->attributes == attributes) {
-                last->length += rangeLength;
-            } else {
-                actualRuns.push_back({ index, rangeLength, attributes });
+                SBUInteger valueOffset = SBInvalidIndex;
+                SBUInteger valueLength = 0;
+                auto textValue = SBTextGetAttributeAtIndex(text, index, item->attributeID,
+                    &valueOffset, &valueLength);
+                assert(textValue != nullptr);
+                assert(*static_cast<const AttributeValue *>(textValue) == item->attributeValue);
+                assert(valueOffset == effectiveOffset && valueLength == effectiveLength);
             }
+
+            assert(index == run.index);
+            assert(length == run.length);
+            assert(attributes == run.attributes);
+
+            runIndex += 1;
         }
 
-        index += rangeLength;
+        index += length;
     }
 
-    assert(actualRuns.size() == runs.size());
+    assert(runIndex == runs.size());
 
-    for (size_t runIndex = 0; runIndex < runs.size(); runIndex++) {
-        assert(actualRuns[runIndex].index == runs[runIndex].index);
-        assert(actualRuns[runIndex].length == runs[runIndex].length);
-        assert(actualRuns[runIndex].attributes == runs[runIndex].attributes);
-    }
-
-    SBAttributeListRelease(attributeList);
+    SBAttributeListRelease(pointList);
+    SBAttributeListRelease(runList);
 }
 
 static void verifyAttributeRuns(SBTextRef text, SBAttributeScope scope,
@@ -616,6 +625,8 @@ void TextTests::testCodeUnitAccessors() {
         assert(info.offset == 0);
         assert(info.length == 3);
         assert(info.baseLevel == 0);
+        assert(SBTextGetResolvedLevelAtIndex(text, 0) == 0);
+        assert(SBTextGetAttributeAtIndex(text, 0, AttributeID::Color, nullptr, nullptr) == nullptr);
 
         auto list = SBAttributeListCreate();
         SBUInteger effectiveOffset = SBInvalidIndex;
@@ -625,6 +636,9 @@ void TextTests::testCodeUnitAccessors() {
         SBTextGetAttributes(text, 1, nullptr, list, &effectiveOffset, &effectiveLength);
         assert(SBAttributeListGetCount(list) == 0);
         assert(effectiveOffset == 0 && effectiveLength == 3);
+        assert(SBTextGetRunInfo(text, 0, 3, SBTextRunBoundaryAll, nullptr,
+            nullptr, nullptr, list) == 3);
+        assert(SBAttributeListGetCount(list) == 0);
 
         SBAttributeListRelease(list);
         SBTextRelease(text);

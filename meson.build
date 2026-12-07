@@ -349,6 +349,10 @@ if build_tests
         'Tests/ScriptRunIteratorTests.h',
         'Tests/ScriptRunIteratorTests.cpp'
       ],
+      'TextRunTests': [
+        'Tests/TextRunTests.h',
+        'Tests/TextRunTests.cpp'
+      ],
       'TextTests': [
         'Tests/TextTests.h',
         'Tests/TextTests.cpp'
