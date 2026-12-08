@@ -30,34 +30,48 @@
 
 #include "BidiTypesBuffer.h"
 
-static void DetermineChunkBidiTypes(BidiTypesBufferRef bidiTypesBuffer, TextBufferRef buffer,
+/**
+ * Determines the bidi types of the code units in a range, along with the code points around it,
+ * as an edit can change how they decode.
+ */
+static void DetermineChunkBidiTypes(BidiTypesBufferRef bidiTypesBuffer, TextBufferRef textBuffer,
     SBUInteger index, SBUInteger length)
 {
-    SBUInteger codeUnitCount = TextBufferGetLength(buffer);
+    SBUInteger codeUnitCount = TextBufferGetLength(textBuffer);
 
     if (codeUnitCount > 0) {
-        SBUInteger startIndex = index;
-        SBUInteger endIndex = startIndex + length;
-        SBStringEncoding encoding = buffer->encoding;
-        const void *codeUnits = buffer->codeUnits.data;
-        SBUInteger surround;
-        SBCodepointSequence sequence;
+        const void *codeUnits = textBuffer->codeUnits.data;
+        SBStringEncoding encoding = textBuffer->encoding;
+        SBUInteger marginLength;
+        SBUInteger startIndex;
+        SBUInteger endIndex;
+        SBUInteger targetLength;
 
-        surround = TextBufferGetMaxCodeUnitsPerCodepoint(buffer);
+        marginLength = TextBufferGetMaxCodeUnitsPerCodepoint(textBuffer);
 
-        startIndex = (startIndex >= surround ? startIndex - surround : 0);
-        endIndex = ((endIndex + surround) <= codeUnitCount ? endIndex + surround : codeUnitCount);
-        endIndex -= 1;
+        startIndex = (index > marginLength ? index - marginLength : 0);
+        endIndex = (index + length) + marginLength;
+        endIndex = (endIndex < codeUnitCount ? endIndex : codeUnitCount) - 1;
 
-        /* Align to code point boundaries */
         SBCodepointSkipToStart(codeUnits, codeUnitCount, encoding, &startIndex);
         SBCodepointSkipToEnd(codeUnits, codeUnitCount, encoding, &endIndex);
 
-        sequence.stringEncoding = encoding;
-        sequence.stringBuffer = SBCodepointGetBufferOffset(codeUnits, encoding, startIndex);
-        sequence.stringLength = endIndex - startIndex;
+        targetLength = endIndex - startIndex;
 
-        SBCodepointSequenceDetermineBidiTypes(&sequence, &bidiTypesBuffer->bidiTypes.items[startIndex]);
+        if (targetLength > 0) {
+            const void *stringBuffer;
+            SBBidiType *bidiTypes;
+            SBCodepointSequence codepointSequence;
+
+            stringBuffer = SBCodepointGetBufferOffset(codeUnits, encoding, startIndex);
+            bidiTypes = &bidiTypesBuffer->bidiTypes.items[startIndex];
+
+            codepointSequence.stringEncoding = encoding;
+            codepointSequence.stringBuffer = stringBuffer;
+            codepointSequence.stringLength = targetLength;
+
+            SBCodepointSequenceDetermineBidiTypes(&codepointSequence, bidiTypes);
+        }
     }
 }
 
@@ -67,17 +81,16 @@ SB_INTERNAL void BidiTypesBufferInitialize(BidiTypesBufferRef bidiTypesBuffer)
 }
 
 SB_INTERNAL void BidiTypesBufferCopyBidiTypes(BidiTypesBufferRef bidiTypesBuffer,
-    const BidiTypesBuffer *source)
+    const BidiTypesBuffer *sourceBuffer)
 {
+    SBUInteger bidiTypeCount = sourceBuffer->bidiTypes.count;
+    SBUInteger byteCount = bidiTypeCount * sizeof(SBBidiType);
+
     ListRemoveAll(&bidiTypesBuffer->bidiTypes);
 
-    if (source->bidiTypes.count > 0) {
-        SBUInteger byteCount;
-
-        ListReserveRange(&bidiTypesBuffer->bidiTypes, 0, source->bidiTypes.count);
-
-        byteCount = source->bidiTypes.count * sizeof(SBBidiType);
-        memcpy(bidiTypesBuffer->bidiTypes.items, source->bidiTypes.items, byteCount);
+    if (bidiTypeCount > 0) {
+        ListReserveRange(&bidiTypesBuffer->bidiTypes, 0, bidiTypeCount);
+        memcpy(bidiTypesBuffer->bidiTypes.items, sourceBuffer->bidiTypes.items, byteCount);
     }
 }
 
@@ -86,30 +99,45 @@ SB_INTERNAL void BidiTypesBufferFinalize(BidiTypesBufferRef bidiTypesBuffer)
     ListFinalize(&bidiTypesBuffer->bidiTypes);
 }
 
-SB_INTERNAL const SBBidiType *BidiTypesBufferGetPtr(BidiTypesBufferRef bidiTypesBuffer, SBUInteger index)
+SB_INTERNAL const SBBidiType *BidiTypesBufferGetPtr(BidiTypesBufferRef bidiTypesBuffer,
+    SBUInteger index)
 {
     return &bidiTypesBuffer->bidiTypes.items[index];
 }
 
 SB_INTERNAL void BidiTypesBufferGetBidiTypes(BidiTypesBufferRef bidiTypesBuffer, SBUInteger index,
-    SBUInteger length, SBBidiType *buffer)
+    SBUInteger length, SBBidiType *outputBidiTypes)
 {
-    const SBBidiType *bidiTypes = &bidiTypesBuffer->bidiTypes.items[index];
+    const SBBidiType *inputBidiTypes = &bidiTypesBuffer->bidiTypes.items[index];
     SBUInteger byteCount = length * sizeof(SBBidiType);
 
-    memcpy(buffer, bidiTypes, byteCount);
+    memcpy(outputBidiTypes, inputBidiTypes, byteCount);
 }
 
-SB_INTERNAL void BidiTypesBufferReplaceRange(BidiTypesBufferRef bidiTypesBuffer, TextBufferRef buffer,
-    SBUInteger replaceStart, SBUInteger oldLength, SBUInteger newLength)
+SB_INTERNAL void BidiTypesBufferReplaceRange(BidiTypesBufferRef bidiTypesBuffer,
+    TextBufferRef textBuffer, SBUInteger index, SBUInteger oldLength, SBUInteger newLength)
 {
     if (newLength > oldLength) {
-        ListReserveRange(&bidiTypesBuffer->bidiTypes, replaceStart, newLength - oldLength);
+        ListReserveRange(&bidiTypesBuffer->bidiTypes, index, newLength - oldLength);
     } else {
-        ListRemoveRange(&bidiTypesBuffer->bidiTypes, replaceStart, oldLength - newLength);
+        ListRemoveRange(&bidiTypesBuffer->bidiTypes, index, oldLength - newLength);
     }
 
-    DetermineChunkBidiTypes(bidiTypesBuffer, buffer, replaceStart, newLength);
+    DetermineChunkBidiTypes(bidiTypesBuffer, textBuffer, index, newLength);
+}
+
+SB_INTERNAL void BidiTypesBufferInsertRange(BidiTypesBufferRef bidiTypesBuffer,
+    TextBufferRef textBuffer, SBUInteger index, SBUInteger length)
+{
+    ListReserveRange(&bidiTypesBuffer->bidiTypes, index, length);
+    DetermineChunkBidiTypes(bidiTypesBuffer, textBuffer, index, length);
+}
+
+SB_INTERNAL void BidiTypesBufferDeleteRange(BidiTypesBufferRef bidiTypesBuffer,
+    TextBufferRef textBuffer, SBUInteger index, SBUInteger length)
+{
+    ListRemoveRange(&bidiTypesBuffer->bidiTypes, index, length);
+    DetermineChunkBidiTypes(bidiTypesBuffer, textBuffer, index, 0);
 }
 
 #endif

@@ -25,49 +25,57 @@
 #include <Text/TextBuffer.h>
 
 /**
- * Derived bidirectional types for every code unit of a `TextBuffer`.
- *
- * Unlike paragraph/script analysis, bidi types are recomputed eagerly on every edit (never
- * deferred), since paragraph boundary detection needs an up-to-date array as an input.
+ * The bidirectional type of every code unit of a `TextBuffer`, kept up to date on every edit.
  */
 typedef struct _BidiTypesBuffer {
     LIST(SBBidiType) bidiTypes;
 } BidiTypesBuffer, *BidiTypesBufferRef;
 
 /**
- * Initializes an empty bidi-types buffer.
+ * Initializes an empty buffer.
  */
 SB_INTERNAL void BidiTypesBufferInitialize(BidiTypesBufferRef bidiTypesBuffer);
 
 /**
- * Replaces an already-initialized bidi-types buffer's content with a deep copy of another
- * buffer's bidi types. The buffer must already be initialized (via `BidiTypesBufferInitialize()`).
+ * Replaces the bidi types of a buffer with those of another buffer.
  */
 SB_INTERNAL void BidiTypesBufferCopyBidiTypes(BidiTypesBufferRef bidiTypesBuffer,
-    const BidiTypesBuffer *source);
+    const BidiTypesBuffer *sourceBuffer);
 
 /**
- * Finalizes a bidi-types buffer and releases its storage.
+ * Finalizes a buffer and releases its storage.
  */
 SB_INTERNAL void BidiTypesBufferFinalize(BidiTypesBufferRef bidiTypesBuffer);
 
 /**
- * Returns a raw pointer to the bidi type at the given index.
+ * Returns a pointer to the bidi type at an index.
  */
-SB_INTERNAL const SBBidiType *BidiTypesBufferGetPtr(BidiTypesBufferRef bidiTypesBuffer, SBUInteger index);
+SB_INTERNAL const SBBidiType *BidiTypesBufferGetPtr(BidiTypesBufferRef bidiTypesBuffer,
+    SBUInteger index);
 
 /**
- * Copies bidirectional types for a code-unit range.
+ * Copies the bidi types of a range into a caller-provided buffer.
  */
 SB_INTERNAL void BidiTypesBufferGetBidiTypes(BidiTypesBufferRef bidiTypesBuffer, SBUInteger index,
-    SBUInteger length, SBBidiType *buffer);
+    SBUInteger length, SBBidiType *outputBidiTypes);
 
 /**
- * Re-derives bidi types for a code-unit range that was just replaced in `buffer`, expanding the
- * recomputation window to cover surrounding code points that could be affected.
+ * Updates the bidi types after a range of code units was replaced in `buffer`.
  */
-SB_INTERNAL void BidiTypesBufferReplaceRange(BidiTypesBufferRef bidiTypesBuffer, TextBufferRef buffer,
-    SBUInteger replaceStart, SBUInteger oldLength, SBUInteger newLength);
+SB_INTERNAL void BidiTypesBufferReplaceRange(BidiTypesBufferRef bidiTypesBuffer,
+    TextBufferRef textBuffer, SBUInteger index, SBUInteger oldLength, SBUInteger newLength);
+
+/**
+ * Updates the bidi types after code units were inserted into `buffer`.
+ */
+SB_INTERNAL void BidiTypesBufferInsertRange(BidiTypesBufferRef bidiTypesBuffer,
+    TextBufferRef textBuffer, SBUInteger index, SBUInteger length);
+
+/**
+ * Updates the bidi types after a range of code units was deleted from `buffer`.
+ */
+SB_INTERNAL void BidiTypesBufferDeleteRange(BidiTypesBufferRef bidiTypesBuffer,
+    TextBufferRef textBuffer, SBUInteger index, SBUInteger length);
 
 #endif
 
