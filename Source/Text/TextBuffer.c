@@ -27,120 +27,143 @@
 
 #include "TextBuffer.h"
 
-/**
- * Returns the size in bytes of a single code unit for the given encoding.
- */
 static SBUInteger GetCodeUnitSize(SBStringEncoding encoding)
 {
+    SBUInteger codeUnitSize = 0;
+
     switch (encoding) {
     case SBStringEncodingUTF8:
-        return sizeof(SBUInt8);
+        codeUnitSize = sizeof(SBUInt8);
+        break;
 
     case SBStringEncodingUTF16:
-        return sizeof(SBUInt16);
+        codeUnitSize = sizeof(SBUInt16);
+        break;
 
     case SBStringEncodingUTF32:
-        return sizeof(SBUInt32);
+        codeUnitSize = sizeof(SBUInt32);
+        break;
 
     default:
-        return 0;
+        break;
     }
+
+    return codeUnitSize;
 }
 
-SB_INTERNAL void TextBufferInitialize(TextBufferRef buffer, SBStringEncoding encoding)
+static void CopyCodeUnits(TextBufferRef textBuffer, SBUInteger index, const void *codeUnits,
+    SBUInteger length)
 {
-    buffer->encoding = encoding;
-    ListInitialize(&buffer->codeUnits, GetCodeUnitSize(encoding));
+    SBUInteger byteCount = length * textBuffer->codeUnits.itemSize;
+    void *targetCodeUnits;
+
+    targetCodeUnits = ListGetPtr(&textBuffer->codeUnits, index);
+    memcpy(targetCodeUnits, codeUnits, byteCount);
 }
 
-SB_INTERNAL void TextBufferCopyCodeUnits(TextBufferRef buffer, const TextBuffer *source)
+SB_INTERNAL void TextBufferInitialize(TextBufferRef textBuffer, SBStringEncoding encoding)
 {
-    ListRemoveAll(&buffer->codeUnits);
+    SBUInteger codeUnitSize = GetCodeUnitSize(encoding);
 
-    if (source->codeUnits.count > 0) {
-        SBUInteger byteCount;
-
-        ListReserveRange(&buffer->codeUnits, 0, source->codeUnits.count);
-
-        byteCount = source->codeUnits.count * source->codeUnits.itemSize;
-        memcpy(buffer->codeUnits.data, source->codeUnits.data, byteCount);
-    }
+    textBuffer->encoding = encoding;
+    ListInitialize(&textBuffer->codeUnits, codeUnitSize);
 }
 
-SB_INTERNAL void TextBufferFinalize(TextBufferRef buffer)
+SB_INTERNAL void TextBufferCopyCodeUnits(TextBufferRef textBuffer, const TextBuffer *sourceBuffer)
 {
-    ListFinalize(&buffer->codeUnits);
+    SBUInteger oldLength = textBuffer->codeUnits.count;
+    const void *codeUnits = sourceBuffer->codeUnits.data;
+    SBUInteger newLength = sourceBuffer->codeUnits.count;
+
+    TextBufferReplaceCodeUnits(textBuffer, 0, oldLength, codeUnits, newLength);
 }
 
-SB_INTERNAL SBUInteger TextBufferGetLength(TextBufferRef buffer)
+SB_INTERNAL void TextBufferFinalize(TextBufferRef textBuffer)
 {
-    return buffer->codeUnits.count;
+    ListFinalize(&textBuffer->codeUnits);
 }
 
-SB_INTERNAL SBUInteger TextBufferGetMaxCodeUnitsPerCodepoint(TextBufferRef buffer)
+SB_INTERNAL SBUInteger TextBufferGetLength(TextBufferRef textBuffer)
 {
-    switch (buffer->encoding) {
+    return textBuffer->codeUnits.count;
+}
+
+SB_INTERNAL SBUInteger TextBufferGetMaxCodeUnitsPerCodepoint(TextBufferRef textBuffer)
+{
+    SBUInteger codeUnitCount = 0;
+
+    switch (textBuffer->encoding) {
     case SBStringEncodingUTF8:
-        return 4;
+        codeUnitCount = 4;
+        break;
 
     case SBStringEncodingUTF16:
-        return 2;
+        codeUnitCount = 2;
+        break;
 
     case SBStringEncodingUTF32:
-        return 1;
+        codeUnitCount = 1;
+        break;
 
     default:
-        return 0;
+        break;
+    }
+
+    return codeUnitCount;
+}
+
+SB_INTERNAL const void *TextBufferGetCodeUnitsPtr(TextBufferRef textBuffer, SBUInteger index)
+{
+    return ListGetPtr(&textBuffer->codeUnits, index);
+}
+
+SB_INTERNAL void TextBufferGetCodepointSequence(TextBufferRef textBuffer,
+    SBCodepointSequence *codepointSequence)
+{
+    codepointSequence->stringEncoding = textBuffer->encoding;
+    codepointSequence->stringBuffer = textBuffer->codeUnits.data;
+    codepointSequence->stringLength = textBuffer->codeUnits.count;
+}
+
+SB_INTERNAL void TextBufferGetCodeUnits(TextBufferRef textBuffer, SBUInteger index,
+    SBUInteger length, void *outputCodeUnits)
+{
+    SBUInteger byteCount = length * textBuffer->codeUnits.itemSize;
+    const void *sourceCodeUnits;
+
+    if (length > 0) {
+        sourceCodeUnits = ListGetPtr(&textBuffer->codeUnits, index);
+        memcpy(outputCodeUnits, sourceCodeUnits, byteCount);
     }
 }
 
-SB_INTERNAL const void *TextBufferGetCodeUnitsPtr(TextBufferRef buffer, SBUInteger index)
+SB_INTERNAL void TextBufferInsertCodeUnits(TextBufferRef textBuffer, SBUInteger index,
+    const void *codeUnits, SBUInteger length)
 {
-    return ListGetPtr(&buffer->codeUnits, index);
+    if (length > 0) {
+        ListReserveRange(&textBuffer->codeUnits, index, length);
+        CopyCodeUnits(textBuffer, index, codeUnits, length);
+    }
 }
 
-SB_INTERNAL void TextBufferGetCodepointSequence(TextBufferRef buffer, SBCodepointSequence *sequence)
+SB_INTERNAL void TextBufferDeleteCodeUnits(TextBufferRef textBuffer, SBUInteger index,
+    SBUInteger length)
 {
-    sequence->stringEncoding = buffer->encoding;
-    sequence->stringBuffer = buffer->codeUnits.data;
-    sequence->stringLength = buffer->codeUnits.count;
+    ListRemoveRange(&textBuffer->codeUnits, index, length);
 }
 
-SB_INTERNAL void TextBufferGetCodeUnits(TextBufferRef buffer, SBUInteger index, SBUInteger length,
-    void *destination)
-{
-    SBUInteger byteCount = length * buffer->codeUnits.itemSize;
-    const void *source = ListGetPtr(&buffer->codeUnits, index);
-
-    memcpy(destination, source, byteCount);
-}
-
-SB_INTERNAL void TextBufferReplaceCodeUnits(TextBufferRef buffer, SBUInteger index, SBUInteger oldLength,
-    const void *codeUnitBuffer, SBUInteger newLength)
+SB_INTERNAL void TextBufferReplaceCodeUnits(TextBufferRef textBuffer, SBUInteger index,
+    SBUInteger oldLength, const void *codeUnits, SBUInteger newLength)
 {
     if (newLength > oldLength) {
-        ListReserveRange(&buffer->codeUnits, index, newLength - oldLength);
-    } else if (oldLength > newLength) {
-        ListRemoveRange(&buffer->codeUnits, index, oldLength - newLength);
+        ListReserveRange(&textBuffer->codeUnits, index, newLength - oldLength);
+    } else {
+        ListRemoveRange(&textBuffer->codeUnits, index, oldLength - newLength);
     }
 
     if (newLength > 0) {
-        SBUInteger byteCount = newLength * buffer->codeUnits.itemSize;
-        void *destination = ListGetPtr(&buffer->codeUnits, index);
-
-        memcpy(destination, codeUnitBuffer, byteCount);
+        CopyCodeUnits(textBuffer, index, codeUnits, newLength);
     }
-}
-
-SB_INTERNAL void TextBufferInsertCodeUnits(TextBufferRef buffer, SBUInteger index,
-    const void *codeUnitBuffer, SBUInteger codeUnitCount)
-{
-    TextBufferReplaceCodeUnits(buffer, index, 0, codeUnitBuffer, codeUnitCount);
-}
-
-SB_INTERNAL void TextBufferDeleteCodeUnits(TextBufferRef buffer, SBUInteger index, SBUInteger length)
-{
-    TextBufferReplaceCodeUnits(buffer, index, length, NULL, 0);
 }
 
 #endif
