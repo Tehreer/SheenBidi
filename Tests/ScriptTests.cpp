@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 Muhammad Tayyab Akram
+ * Copyright (C) 2025-2026 Muhammad Tayyab Akram
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -85,7 +85,7 @@ void ScriptTests::testGetUnicodeTag() {
         auto &alias = Convert::scriptToString(script);
 
         auto tag = SBScriptGetUnicodeTag(script);
-        auto expected = (alias.empty() ? 0 : SBScriptGetUnicodeTag(script));
+        auto expected = (alias.empty() ? 0 : Convert::stringToTag(alias));
 
         assert(tag == expected);
     }
