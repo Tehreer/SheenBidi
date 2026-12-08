@@ -263,7 +263,7 @@ typedef SBUInt8 SBScript;
 /**
  * Returns the OpenType tag of a script as a `SBUInt32` in big-endian byte order. The association
  * between the Unicode Script property and OpenType script tags is taken from the specification:
- * https://docs.microsoft.com/en-us/typography/opentype/spec/scripttags.
+ * https://learn.microsoft.com/en-us/typography/opentype/spec/scripttags.
  *
  * If more than one tag is associated with a script, the latest one is returned. For example, the
  * Devanagari script has two tags, `deva` and `dev2`; in this case, `dev2` is returned.
