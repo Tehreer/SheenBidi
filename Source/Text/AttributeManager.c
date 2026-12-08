@@ -473,13 +473,16 @@ static void AdjustParagraphAttributesAfterMerge(AttributeManagerRef manager,
     SBUInteger mergePointIndex = rangeEnd;
 
     if (mergePointIndex > 0 && mergePointIndex < manager->_stringLength) {
+        TextAnalysisRef analysis = manager->analysis;
         SBUInteger precedingIndex = mergePointIndex - 1;
+        SBUInteger paragraphIndex;
         SBBoolean paragraphsMerged;
         TextParagraphRef precedingParagraph;
         TextParagraphRef followingParagraph;
 
-        TextAnalysisGetBoundaryParagraphs(manager->analysis, manager->_stringLength,
-            precedingIndex, mergePointIndex, &precedingParagraph, &followingParagraph);
+        paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, precedingIndex);
+        precedingParagraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
+        followingParagraph = precedingParagraph;
         paragraphsMerged = (precedingParagraph && followingParagraph
             && precedingParagraph == followingParagraph);
 

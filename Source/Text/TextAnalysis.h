@@ -42,11 +42,8 @@ typedef struct _TextParagraph {
 } TextParagraph, *TextParagraphRef;
 
 /**
- * Derives and owns paragraph segmentation, per-paragraph bidirectional levels, and per-paragraph
- * scripts for a `TextBuffer`, given its already-derived `BidiTypesBuffer`.
- *
- * Mutations mark affected paragraphs as needing reanalysis instead of eagerly re-deriving bidi
- * levels/scripts; `TextAnalysisFlush()` later reprocesses all paragraphs still marked as such.
+ * Paragraphs of a text with their bidi levels, scripts and user infos. Edits only mark paragraphs
+ * for reanalysis, which `TextAnalysisFlush()` performs.
  */
 typedef struct _TextAnalysis {
     SBTextRef ownerText;
@@ -59,90 +56,80 @@ typedef struct _TextAnalysis {
 } TextAnalysis, *TextAnalysisRef;
 
 /**
- * Initializes an empty text analysis with the given base paragraph level.
+ * Initializes an analysis without any paragraphs.
  */
 SB_INTERNAL void TextAnalysisInitialize(TextAnalysisRef analysis, SBTextRef ownerText,
     SBLevel baseLevel, const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext);
 
 /**
- * Replaces an already-initialized text analysis's paragraphs with a deep copy of another
- * analysis's paragraphs. The analysis must already be initialized (via `TextAnalysisInitialize()`)
- * with the same base level as `source`.
- *
- * Paragraphs that were already up to date in the source are retained as-is (their cached bidi
- * paragraphs are shared with source via retain — this is safe since nothing reads position- or
- * buffer-identity-dependent state out of a cached `SBParagraph` after creation; callers always
- * supply fresh bidi-types/levels references at the point of use instead); paragraphs that were
- * pending reanalysis in the source remain pending so a subsequent `TextAnalysisFlush()`
- * regenerates them.
+ * Replaces the paragraphs with those of a source sharing the same user info protocol.
  */
-SB_INTERNAL void TextAnalysisCopyParagraphs(TextAnalysisRef analysis, const TextAnalysis *source);
+SB_INTERNAL void TextAnalysisCopyParagraphs(TextAnalysisRef analysis,
+    const TextAnalysis *sourceAnalysis);
 
 /**
- * Finalizes a text analysis and releases all resources owned by its paragraphs.
+ * Releases all paragraphs and the script locator.
  */
 SB_INTERNAL void TextAnalysisFinalize(TextAnalysisRef analysis);
 
 /**
- * Finds the paragraph index containing the specified code unit index.
+ * Returns the list index of the paragraph containing a code unit, or `SBInvalidIndex`.
  */
 SB_INTERNAL SBUInteger TextAnalysisGetCodeUnitParagraphIndex(TextAnalysisRef analysis,
     SBUInteger codeUnitIndex);
 
 /**
- * Retrieves the first and last paragraphs that intersect with a specified code unit range. If the
- * range spans a single paragraph, both output parameters reference the same paragraph.
+ * Copies the scripts of a range of code units.
  */
-SB_INTERNAL void TextAnalysisGetBoundaryParagraphs(TextAnalysisRef analysis, SBUInteger codeUnitCount,
-    SBUInteger rangeStart, SBUInteger rangeEnd,
-    TextParagraphRef *firstParagraph, TextParagraphRef *lastParagraph);
+SB_INTERNAL void TextAnalysisGetScripts(TextAnalysisRef analysis, SBUInteger index,
+    SBUInteger length, SBScript *outputScripts);
 
 /**
- * Copies script identifications for a code-unit range.
- */
-SB_INTERNAL void TextAnalysisGetScripts(TextAnalysisRef analysis, SBUInteger index, SBUInteger length,
-    SBScript *buffer);
-
-/**
- * Copies resolved bidirectional levels for a code-unit range.
+ * Copies the resolved levels of a range of code units.
  */
 SB_INTERNAL void TextAnalysisGetResolvedLevels(TextAnalysisRef analysis, SBUInteger index,
-    SBUInteger length, SBLevel *buffer);
+    SBUInteger length, SBLevel *outputLevels);
 
 /**
- * Retrieves information for the paragraph containing a specific code unit.
+ * Gets the info of the paragraph containing a code unit.
  */
 SB_INTERNAL void TextAnalysisGetCodeUnitParagraphInfo(TextAnalysisRef analysis, SBUInteger index,
     SBParagraphInfo *paragraphInfo);
 
 /**
- * Releases and clears the userInfo of every paragraph intersecting the given code-unit range, then
- * gives the registered provide function (if any) a chance to supply a replacement for each one.
- * Used when an attribute change invalidates paragraphs without re-segmenting them.
+ * Releases the user infos of the paragraphs in a range and, unless deferred, provides new ones.
  */
 SB_INTERNAL void TextAnalysisInvalidateParagraphUserInfo(TextAnalysisRef analysis, SBUInteger index,
     SBUInteger length);
 
 /**
- * Tells whether a paragraph whose user info was invalidated gets a new one at once, or only when
- * `TextAnalysisFlush()` is called. Deferring it keeps a batch of attribute changes from asking the
- * provider for the same paragraph over and over, and keeps the provider from seeing a paragraph
- * whose analysis is not up to date.
+ * Sets whether invalidated user infos are provided again only by `TextAnalysisFlush()`.
  */
 SB_INTERNAL void TextAnalysisSetUserInfoDeferred(TextAnalysisRef analysis, SBBoolean isDeferred);
 
 /**
- * Notifies the analysis that a range of code units in `buffer` was replaced, re-deriving paragraph
- * boundaries immediately from the already-updated `bidiTypesBuffer`, and marking the affected
- * paragraphs as needing scripts and bidi-level (re)computation (see `TextAnalysisFlush()`).
+ * Re-segments the paragraphs around a range of code units replaced in the buffer.
  */
-SB_INTERNAL void TextAnalysisReplaceRange(TextAnalysisRef analysis, TextBufferRef buffer,
-    BidiTypesBufferRef bidiTypesBuffer, SBUInteger replaceStart, SBUInteger oldLength, SBUInteger newLength);
+SB_INTERNAL void TextAnalysisReplaceRange(TextAnalysisRef analysis, TextBufferRef textBuffer,
+    BidiTypesBufferRef bidiTypesBuffer, SBUInteger index, SBUInteger oldLength,
+    SBUInteger newLength);
 
 /**
- * Regenerates bidi levels and scripts for every paragraph still marked as needing reanalysis.
+ * Re-segments the paragraphs around code units inserted into the buffer.
  */
-SB_INTERNAL void TextAnalysisFlush(TextAnalysisRef analysis, TextBufferRef buffer,
+SB_INTERNAL void TextAnalysisInsertRange(TextAnalysisRef analysis, TextBufferRef textBuffer,
+    BidiTypesBufferRef bidiTypesBuffer, SBUInteger index, SBUInteger length);
+
+/**
+ * Re-segments the paragraphs around a range of code units deleted from the buffer.
+ */
+SB_INTERNAL void TextAnalysisDeleteRange(TextAnalysisRef analysis, TextBufferRef textBuffer,
+    BidiTypesBufferRef bidiTypesBuffer, SBUInteger index, SBUInteger length);
+
+/**
+ * Analyzes the paragraphs marked for reanalysis and provides the missing user infos.
+ */
+SB_INTERNAL void TextAnalysisFlush(TextAnalysisRef analysis, TextBufferRef textBuffer,
     BidiTypesBufferRef bidiTypesBuffer);
 
 #endif
