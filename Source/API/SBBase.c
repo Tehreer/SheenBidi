@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2016-2025 Muhammad Tayyab Akram
+ * Copyright (C) 2016-2026 Muhammad Tayyab Akram
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -594,12 +594,16 @@ SBUInt32 SBScriptGetUnicodeTag(SBScript script)
         return TAG('H', 'm', 'n', 'g');
     case SBScriptHMNP:
         return TAG('H', 'm', 'n', 'p');
+ /* case SBScript____:
+        return TAG('H', 'r', 'k', 't'); */
     case SBScriptHUNG:
         return TAG('H', 'u', 'n', 'g');
     case SBScriptITAL:
         return TAG('I', 't', 'a', 'l');
     case SBScriptJAVA:
         return TAG('J', 'a', 'v', 'a');
+    case SBScriptJURC:
+        return TAG('J', 'u', 'r', 'c');
     case SBScriptKALI:
         return TAG('K', 'a', 'l', 'i');
     case SBScriptKANA:
@@ -706,6 +710,8 @@ SBUInt32 SBScriptGetUnicodeTag(SBScript script)
         return TAG('P', 'a', 'l', 'm');
     case SBScriptPAUC:
         return TAG('P', 'a', 'u', 'c');
+    case SBScriptPCUN:
+        return TAG('P', 'c', 'u', 'n');
     case SBScriptPERM:
         return TAG('P', 'e', 'r', 'm');
     case SBScriptPHAG:
@@ -732,6 +738,8 @@ SBUInt32 SBScriptGetUnicodeTag(SBScript script)
         return TAG('S', 'a', 'r', 'b');
     case SBScriptSAUR:
         return TAG('S', 'a', 'u', 'r');
+    case SBScriptSEAL:
+        return TAG('S', 'e', 'a', 'l');
     case SBScriptSGNW:
         return TAG('S', 'g', 'n', 'w');
     case SBScriptSHAW:
@@ -828,12 +836,6 @@ SBUInt32 SBScriptGetUnicodeTag(SBScript script)
         return TAG('Z', 'y', 'y', 'y');
     case SBScriptZZZZ:
         return TAG('Z', 'z', 'z', 'z');
-    case SBScriptJURC:
-        return TAG('J', 'u', 'r', 'c');
-    case SBScriptPCUN:
-        return TAG('P', 'c', 'u', 'n');
-    case SBScriptSEAL:
-        return TAG('S', 'e', 'a', 'l');
     default:
         return 0;
     }
