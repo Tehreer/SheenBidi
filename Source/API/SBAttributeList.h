@@ -53,28 +53,27 @@ SB_INTERNAL void SBAttributeListBindRegistry(SBAttributeListRef list,
     ListGetPtr(&(list_)->_list, index_)
 
 /**
- * Inserts a new item at `index`, retaining `value` through the list's own registry.
+ * Inserts a new item at `itemIndex`, retaining `attributeValue` through the list's own registry.
  */
-SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger index,
-    SBAttributeID attributeID, const void *value);
+SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger itemIndex,
+    SBAttributeID attributeID, const void *attributeValue);
 
 /**
- * Replaces the value of the item at `index`, retaining `value` and releasing the item's previous
- * value, both through the list's own registry.
+ * Replaces the value of the item at `itemIndex`, retaining the new value and releasing the old.
  */
-SB_INTERNAL void SBAttributeListReplaceItemValue(SBAttributeListRef list, SBUInteger index,
-    const void *value);
+SB_INTERNAL void SBAttributeListReplaceItemValue(SBAttributeListRef list, SBUInteger itemIndex,
+    const void *attributeValue);
 
 /**
- * Removes the item at `index`, releasing its value through the list's own registry.
+ * Removes the item at `itemIndex`, releasing its value through the list's own registry.
  */
-SB_INTERNAL void SBAttributeListRemoveItem(SBAttributeListRef list, SBUInteger index);
+SB_INTERNAL void SBAttributeListRemoveItem(SBAttributeListRef list, SBUInteger itemIndex);
 
 /**
  * Finds the index where an attribute with the specified ID is located or should be inserted.
  */
 SB_INTERNAL SBUInteger SBAttributeListBinarySearchIndex(SBAttributeListRef list,
-    SBAttributeID attributeID, SBBoolean *itemFound);
+    SBAttributeID attributeID, SBBoolean *isItemFound);
 
 #endif
 

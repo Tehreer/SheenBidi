@@ -32,7 +32,21 @@
 static SBUInteger GetItemSize(SBUInteger valueSize)
 {
     SBUInteger idSize = sizeof(SBAttributeID);
+
     return idSize + SBUIntegerAlignSize(valueSize, idSize);
+}
+
+/**
+ * Releases the value of the item at `itemIndex` through the list's registry.
+ */
+static void ReleaseItemValue(SBAttributeListRef list, SBUInteger itemIndex)
+{
+    SBAttributeItem *attributeItem = ListGetPtr(&list->_list, itemIndex);
+    const void *attributeValue;
+
+    attributeValue = SBAttributeItemGetValuePtr(attributeItem);
+
+    SBAttributeRegistryReleaseAttribute(list->registry, attributeValue);
 }
 
 /**
@@ -46,8 +60,7 @@ static void ReleaseAllItems(SBAttributeListRef list)
         SBUInteger itemIndex;
 
         for (itemIndex = 0; itemIndex < itemCount; itemIndex++) {
-            SBAttributeItem *item = ListGetPtr(&list->_list, itemIndex);
-            SBAttributeRegistryReleaseAttribute(list->registry, SBAttributeItemGetValuePtr(item));
+            ReleaseItemValue(list, itemIndex);
         }
     }
 
@@ -60,7 +73,7 @@ static void ReleaseAllItems(SBAttributeListRef list)
  */
 static void FinalizeAttributeList(ObjectRef object)
 {
-    SBAttributeListRef list = (SBAttributeListRef)object;
+    SBAttributeListRef list = object;
 
     ReleaseAllItems(list);
 
@@ -69,22 +82,6 @@ static void FinalizeAttributeList(ObjectRef object)
     }
 
     ListFinalize(&list->_list);
-}
-
-SBAttributeListRef SBAttributeListCreate(void)
-{
-    const SBUInteger size = sizeof(SBAttributeList);
-    void *pointer = NULL;
-    SBAttributeListRef list = NULL;
-
-    list = ObjectCreate(&size, 1, &pointer, &FinalizeAttributeList);
-
-    if (list) {
-        list->registry = NULL;
-        ListInitialize(&list->_list, GetItemSize(0));
-    }
-
-    return list;
 }
 
 SB_INTERNAL SBAttributeListRef SBAttributeListCreateWithRegistry(SBAttributeRegistryRef registry)
@@ -121,81 +118,91 @@ SB_INTERNAL void SBAttributeListBindRegistry(SBAttributeListRef list,
     }
 }
 
-SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger index,
-    SBAttributeID attributeID, const void *value)
+SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger itemIndex,
+    SBAttributeID attributeID, const void *attributeValue)
 {
     SBAttributeRegistryRef registry = list->registry;
     const void *retainedValue;
-    SBAttributeItem *item;
+    SBAttributeItem *attributeItem;
 
     /* The list MUST be bound to a registry before items are inserted. */
     SBAssert(registry != NULL);
 
-    retainedValue = SBAttributeRegistryRetainAttribute(registry, value);
+    retainedValue = SBAttributeRegistryRetainAttribute(registry, attributeValue);
 
-    ListReserveRange(&list->_list, index, 1);
-    item = ListGetPtr(&list->_list, index);
-    SBAttributeItemSet(item, attributeID, retainedValue, registry->valueSize);
+    ListReserveRange(&list->_list, itemIndex, 1);
+    attributeItem = ListGetPtr(&list->_list, itemIndex);
+    SBAttributeItemSet(attributeItem, attributeID, retainedValue, registry->valueSize);
 }
 
-SB_INTERNAL void SBAttributeListReplaceItemValue(SBAttributeListRef list, SBUInteger index,
-    const void *value)
+SB_INTERNAL void SBAttributeListReplaceItemValue(SBAttributeListRef list, SBUInteger itemIndex,
+    const void *attributeValue)
 {
     SBAttributeRegistryRef registry = list->registry;
-    SBAttributeItem *item = ListGetPtr(&list->_list, index);
     const void *retainedValue;
+    SBAttributeItem *attributeItem;
 
     /* Retain the new value before releasing the previous one, as both may be the same */
-    retainedValue = SBAttributeRegistryRetainAttribute(registry, value);
-    SBAttributeRegistryReleaseAttribute(registry, SBAttributeItemGetValuePtr(item));
-    SBAttributeItemSetValue(item, retainedValue, registry->valueSize);
+    retainedValue = SBAttributeRegistryRetainAttribute(registry, attributeValue);
+    ReleaseItemValue(list, itemIndex);
+
+    attributeItem = ListGetPtr(&list->_list, itemIndex);
+    SBAttributeItemSetValue(attributeItem, retainedValue, registry->valueSize);
 }
 
-SB_INTERNAL void SBAttributeListRemoveItem(SBAttributeListRef list, SBUInteger index)
+SB_INTERNAL void SBAttributeListRemoveItem(SBAttributeListRef list, SBUInteger itemIndex)
 {
-    SBAttributeItem *item = ListGetPtr(&list->_list, index);
+    ReleaseItemValue(list, itemIndex);
+    ListRemoveAt(&list->_list, itemIndex);
+}
 
-    SBAttributeRegistryReleaseAttribute(list->registry, SBAttributeItemGetValuePtr(item));
-    ListRemoveAt(&list->_list, index);
+SB_INTERNAL SBUInteger SBAttributeListBinarySearchIndex(SBAttributeListRef list,
+    SBAttributeID attributeID, SBBoolean *isItemFound)
+{
+    SBUInteger lowIndex = 0;
+    SBUInteger highIndex = list->_list.count;
+
+    *isItemFound = SBFalse;
+
+    while (lowIndex < highIndex) {
+        SBUInteger midIndex = lowIndex + (highIndex - lowIndex) / 2;
+        const SBAttributeItem *attributeItem = ListGetPtr(&list->_list, midIndex);
+
+        if (attributeItem->attributeID < attributeID) {
+            lowIndex = midIndex + 1;
+        } else if (attributeItem->attributeID > attributeID) {
+            highIndex = midIndex;
+        } else {
+            *isItemFound = SBTrue;
+            lowIndex = midIndex;
+            break;
+        }
+    }
+
+    return lowIndex;
+}
+
+SBAttributeListRef SBAttributeListCreate(void)
+{
+    const SBUInteger size = sizeof(SBAttributeList);
+    void *pointer = NULL;
+    SBAttributeListRef list = NULL;
+
+    list = ObjectCreate(&size, 1, &pointer, &FinalizeAttributeList);
+
+    if (list) {
+        SBUInteger itemSize = GetItemSize(0);
+
+        list->registry = NULL;
+        ListInitialize(&list->_list, itemSize);
+    }
+
+    return list;
 }
 
 void SBAttributeListClear(SBAttributeListRef list)
 {
     ReleaseAllItems(list);
-}
-
-SB_INTERNAL SBUInteger SBAttributeListBinarySearchIndex(SBAttributeListRef list,
-    SBAttributeID attributeID, SBBoolean *itemFound)
-{
-    const List *innerList = &list->_list;
-
-    *itemFound = SBFalse;
-
-    if (innerList->data) {
-        SBUInteger low = 0;
-        SBUInteger high = innerList->count;
-
-        while (low < high) {
-            SBUInteger mid = low + (high - low) / 2;
-            SBAttributeItem *item = ListGetPtr(innerList, mid);
-            SBAttributeID id = item->attributeID;
-
-            if (id == attributeID) {
-                *itemFound = SBTrue;
-                return mid;
-            }
-
-            if (id < attributeID) {
-                low = mid + 1;
-            } else {
-                high = mid;
-            }
-        }
-
-        return low;
-    }
-
-    return 0;
 }
 
 SBUInteger SBAttributeListGetCount(SBAttributeListRef list)
@@ -213,17 +220,19 @@ const SBAttributeItem *SBAttributeListGetItem(SBAttributeListRef list, SBUIntege
 
 const void *SBAttributeListGetValue(SBAttributeListRef list, SBAttributeID attributeID)
 {
-    SBBoolean itemFound;
+    const void *attributeValue = NULL;
+    SBBoolean isItemFound;
     SBUInteger itemIndex;
 
-    itemIndex = SBAttributeListBinarySearchIndex(list, attributeID, &itemFound);
+    itemIndex = SBAttributeListBinarySearchIndex(list, attributeID, &isItemFound);
 
-    if (itemFound) {
-        SBAttributeItem *item = ListGetPtr(&list->_list, itemIndex);
-        return SBAttributeItemGetValuePtr(item);
+    if (isItemFound) {
+        const SBAttributeItem *attributeItem = ListGetPtr(&list->_list, itemIndex);
+
+        attributeValue = SBAttributeItemGetValuePtr(attributeItem);
     }
 
-    return NULL;
+    return attributeValue;
 }
 
 SBAttributeListRef SBAttributeListRetain(SBAttributeListRef list)
