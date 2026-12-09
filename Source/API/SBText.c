@@ -37,6 +37,294 @@
 
 #include "SBText.h"
 
+/**
+ * Returns the paragraph containing a code unit.
+ */
+static TextParagraphRef GetCodeUnitParagraph(SBTextRef text, SBUInteger codeUnitIndex)
+{
+    TextAnalysisRef analysis = (TextAnalysisRef)&text->analysis;
+    SBUInteger paragraphIndex;
+
+    paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, codeUnitIndex);
+
+    return ListGetRef(&analysis->paragraphs, paragraphIndex);
+}
+
+/**
+ * Reports a range through optional out-parameters, as an offset and a length.
+ */
+static void SetEffectiveRange(SBUInteger startIndex, SBUInteger endIndex,
+    SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
+{
+    if (effectiveOffset) {
+        *effectiveOffset = startIndex;
+    }
+    if (effectiveLength) {
+        *effectiveLength = endIndex - startIndex;
+    }
+}
+
+/**
+ * Puts the attributes at an index in a list, if given, and returns the end of the run from the
+ * index up to `rangeEnd` over which they stay the same, if the run has to end with them.
+ */
+static SBUInteger GetAttributeRunEnd(SBTextRef text, SBUInteger runStart, SBUInteger rangeEnd,
+    SBTextRunBoundary boundaries, const SBAttributeFilter *filter, SBAttributeListRef attributeList)
+{
+    AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
+    SBAttributeRegistryRef registry = text->attributeRegistry;
+    SBBoolean endsWithAttributes = ((boundaries & SBTextRunBoundaryAttribute) != 0);
+    SBUInteger runEnd = rangeEnd;
+
+    if (registry && (attributeList || endsWithAttributes)) {
+        SBUInteger attributeRunEnd = runStart;
+        SBUInteger runLimit = runStart + 1;
+        AttributeDictionaryRef runAttributes = NULL;
+        AttributeDictionary attributeDictionary;
+
+        /* Look past the entry at the index only if the run has to end with the attributes */
+        if (endsWithAttributes) {
+            runLimit = rangeEnd;
+        }
+
+        if (attributeList) {
+            SBAttributeListBindRegistry(attributeList, registry);
+            AttributeDictionaryInitializeWithList(&attributeDictionary, attributeList);
+            runAttributes = &attributeDictionary;
+        }
+
+        AttributeManagerGetOnwardRun(manager, &attributeRunEnd, runLimit, filter, runAttributes);
+
+        if (endsWithAttributes) {
+            runEnd = attributeRunEnd;
+        }
+        if (runAttributes) {
+            AttributeDictionaryFinalize(runAttributes);
+        }
+    } else if (attributeList) {
+        SBAttributeListClear(attributeList);
+    }
+
+    return runEnd;
+}
+
+/**
+ * Returns the first index from `startIndex` up to `endIndex` of a paragraph where the level or the
+ * script, as selected by `boundaries`, stops matching those of the run.
+ */
+static SBUInteger FindPropertyChange(TextParagraphRef paragraph, SBUInteger startIndex,
+    SBUInteger endIndex, SBTextRunBoundary boundaries, SBLevel runLevel, SBScript runScript)
+{
+    const SBLevel *levels = paragraph->bidiParagraph->fixedLevels;
+    const SBScript *scripts = paragraph->scripts.items;
+    SBUInteger paragraphStart = paragraph->index;
+    SBBoolean checksLevel = ((boundaries & SBTextRunBoundaryLevel) != 0);
+    SBBoolean checksScript = ((boundaries & SBTextRunBoundaryScript) != 0);
+    SBUInteger codeUnitIndex;
+
+    for (codeUnitIndex = startIndex; codeUnitIndex < endIndex; codeUnitIndex++) {
+        SBUInteger paragraphOffset = codeUnitIndex - paragraphStart;
+        SBBoolean isLevelChanged = (checksLevel && levels[paragraphOffset] != runLevel);
+        SBBoolean isScriptChanged = (checksScript && scripts[paragraphOffset] != runScript);
+
+        if (isLevelChanged || isScriptChanged) {
+            break;
+        }
+    }
+
+    return codeUnitIndex;
+}
+
+/**
+ * Returns the end of the run from `runStart` up to `rangeEnd` over which the paragraph, the level
+ * and the script stay the same, as selected by `boundaries`.
+ */
+static SBUInteger GetAnalysisRunEnd(SBTextRef text, SBUInteger runStart, SBUInteger rangeEnd,
+    SBTextRunBoundary boundaries, SBLevel runLevel, SBScript runScript)
+{
+    const SBTextRunBoundary propertyBoundaries = SBTextRunBoundaryLevel
+                                               | SBTextRunBoundaryScript;
+    TextAnalysisRef analysis = (TextAnalysisRef)&text->analysis;
+    SBBoolean endsWithParagraph = ((boundaries & SBTextRunBoundaryParagraph) != 0);
+    SBBoolean checksProperties = ((boundaries & propertyBoundaries) != 0);
+    SBUInteger runEnd = runStart;
+    SBUInteger paragraphIndex;
+
+    paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, runStart);
+
+    while (runEnd < rangeEnd) {
+        TextParagraphRef paragraph;
+        SBUInteger paragraphEnd;
+        SBUInteger scanEnd;
+
+        paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
+        paragraphEnd = paragraph->index + paragraph->length;
+        scanEnd = (paragraphEnd < rangeEnd ? paragraphEnd : rangeEnd);
+
+        if (checksProperties) {
+            runEnd = FindPropertyChange(paragraph, runEnd, scanEnd, boundaries, runLevel,
+                runScript);
+        } else {
+            runEnd = scanEnd;
+        }
+
+        if (runEnd < scanEnd || endsWithParagraph) {
+            break;
+        }
+
+        paragraphIndex += 1;
+    }
+
+    return runEnd;
+}
+
+/**
+ * Reports the visual runs of a part of a paragraph as a line of its own.
+ */
+static SBBoolean EnumerateParagraphRuns(SBTextRef text, TextParagraphRef paragraph,
+    SBUInteger startIndex, SBUInteger endIndex, SBTextVisualRunFunc visualRunFunc,
+    void *visualRunInfo)
+{
+    SBParagraphRef bidiParagraph = paragraph->bidiParagraph;
+    const SBLevel *levels = &bidiParagraph->fixedLevels[startIndex - paragraph->index];
+    SBLevel baseLevel = bidiParagraph->baseLevel;
+    SBStringEncoding encoding = bidiParagraph->stringEncoding;
+    SBUInteger lineLength = endIndex - startIndex;
+    SBBoolean shouldContinue = SBFalse;
+    const SBBidiType *bidiTypes;
+    SBLineRef bidiLine;
+
+    bidiTypes = BidiTypesBufferGetPtr((BidiTypesBufferRef)&text->bidiTypes, startIndex);
+    bidiLine = SBLineCreate(bidiTypes, levels, baseLevel, encoding, startIndex, lineLength);
+
+    if (bidiLine) {
+        SBUInteger runCount = bidiLine->runCount;
+        SBUInteger runIndex;
+
+        shouldContinue = SBTrue;
+
+        for (runIndex = 0; runIndex < runCount; runIndex++) {
+            shouldContinue = visualRunFunc(&bidiLine->fixedRuns[runIndex], visualRunInfo);
+
+            if (!shouldContinue) {
+                break;
+            }
+        }
+
+        SBLineRelease(bidiLine);
+    }
+
+    return shouldContinue;
+}
+
+/**
+ * Reports the visual runs of a range, visiting its paragraphs in the direction of the first one.
+ */
+static void EnumerateRangeRuns(SBTextRef text, SBUInteger startIndex, SBUInteger endIndex,
+    SBTextVisualRunFunc visualRunFunc, void *visualRunInfo)
+{
+    TextAnalysisRef analysis = (TextAnalysisRef)&text->analysis;
+    SBUInteger paragraphIndex;
+    TextParagraphRef paragraph;
+    SBBoolean isForward;
+
+    paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, startIndex);
+    paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
+    isForward = ((paragraph->bidiParagraph->baseLevel & 1) == 0);
+
+    if (!isForward) {
+        paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, endIndex - 1);
+    }
+
+    while (startIndex < endIndex) {
+        SBUInteger partStart;
+        SBUInteger partEnd;
+        SBBoolean shouldContinue;
+
+        paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
+        partStart = (paragraph->index > startIndex ? paragraph->index : startIndex);
+        partEnd = paragraph->index + paragraph->length;
+        partEnd = (partEnd < endIndex ? partEnd : endIndex);
+
+        shouldContinue = EnumerateParagraphRuns(text, paragraph, partStart, partEnd, visualRunFunc,
+            visualRunInfo);
+
+        if (!shouldContinue) {
+            break;
+        }
+
+        if (isForward) {
+            startIndex = partEnd;
+            paragraphIndex += 1;
+        } else {
+            endIndex = partStart;
+            paragraphIndex -= 1;
+        }
+    }
+}
+
+static void FinalizeMutableText(ObjectRef object)
+{
+    SBMutableTextRef text = object;
+
+    AttributeManagerFinalize(&text->attributeManager);
+    TextAnalysisFinalize(&text->analysis);
+    BidiTypesBufferFinalize(&text->bidiTypes);
+    TextBufferFinalize(&text->buffer);
+
+    if (text->attributeRegistry) {
+        SBAttributeRegistryRelease(text->attributeRegistry);
+    }
+}
+
+/**
+ * Analyzes the edited text at once, unless it is in a batch of edits.
+ */
+static void AnalyzeIfNotEditing(SBMutableTextRef text)
+{
+    if (!text->isEditing) {
+        TextAnalysisFlush(&text->analysis, &text->buffer, &text->bidiTypes);
+    }
+}
+
+/**
+ * Checks a range of code units to edit, which may be empty at the end of the text.
+ */
+static SBBoolean IsEditRangeValid(SBTextRef text, SBUInteger offset, SBUInteger length)
+{
+    SBUInteger endIndex = offset + length;
+
+    return (offset <= endIndex && endIndex <= text->buffer.codeUnits.count);
+}
+
+SB_INTERNAL SBMutableTextRef SBTextCreateMutableWithParameters(SBStringEncoding encoding,
+    SBAttributeRegistryRef attributeRegistry, SBLevel baseLevel,
+    const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext)
+{
+    const SBUInteger size = sizeof(SBText);
+    void *pointer = NULL;
+    SBMutableTextRef text;
+
+    text = ObjectCreate(&size, 1, &pointer, FinalizeMutableText);
+
+    if (text) {
+        if (attributeRegistry) {
+            attributeRegistry = SBAttributeRegistryRetain(attributeRegistry);
+        }
+
+        text->isMutable = SBTrue;
+        text->isEditing = SBFalse;
+        text->attributeRegistry = attributeRegistry;
+
+        TextBufferInitialize(&text->buffer, encoding);
+        BidiTypesBufferInitialize(&text->bidiTypes);
+        TextAnalysisInitialize(&text->analysis, text, baseLevel, userInfoProtocol, userInfoContext);
+        AttributeManagerInitialize(&text->attributeManager, &text->analysis, attributeRegistry);
+    }
+
+    return text;
+}
+
 /* =========================================================================
  * Text Implementation
  * ========================================================================= */
@@ -56,13 +344,13 @@ SBTextRef SBTextCreate(const void *string, SBUInteger length, SBStringEncoding e
 
 SBTextRef SBTextCreateCopy(SBTextRef text)
 {
-    SBMutableTextRef copy = SBTextCreateMutableCopy(text);
+    SBMutableTextRef textCopy = SBTextCreateMutableCopy(text);
 
-    if (copy) {
-        copy->isMutable = SBFalse;
+    if (textCopy) {
+        textCopy->isMutable = SBFalse;
     }
 
-    return copy;
+    return textCopy;
 }
 
 SBTextRef SBTextRetain(SBTextRef text)
@@ -120,8 +408,7 @@ void SBTextGetBidiTypes(SBTextRef text, SBUInteger offset, SBUInteger length, SB
     BidiTypesBufferGetBidiTypes((BidiTypesBufferRef)&text->bidiTypes, offset, length, buffer);
 }
 
-void SBTextGetResolvedLevels(SBTextRef text, SBUInteger offset, SBUInteger length,
-    SBLevel *buffer)
+void SBTextGetResolvedLevels(SBTextRef text, SBUInteger offset, SBUInteger length, SBLevel *buffer)
 {
     SBBoolean isRangeValid = SBUIntegerVerifyRange(text->buffer.codeUnits.count, offset, length);
 
@@ -179,216 +466,67 @@ SBBidiType SBTextGetBidiTypeAtIndex(SBTextRef text, SBUInteger index)
 
 void SBTextGetParagraphInfo(SBTextRef text, SBUInteger index, SBParagraphInfo *paragraphInfo)
 {
-    SBBoolean isValidIndex = index < text->buffer.codeUnits.count;
-
     /* The index MUST be valid and the text MUST NOT be in a batch of edits. */
-    SBAssert(isValidIndex && !text->isEditing);
+    SBAssert(index < text->buffer.codeUnits.count && !text->isEditing);
 
     TextAnalysisGetCodeUnitParagraphInfo((TextAnalysisRef)&text->analysis, index, paragraphInfo);
 }
 
-/**
- * Returns the paragraph containing a code unit, along with the offset of the code unit within it.
- */
-static TextParagraphRef GetCodeUnitParagraph(SBTextRef text, SBUInteger index,
-    SBUInteger *paragraphIndex)
-{
-    TextAnalysisRef analysis = (TextAnalysisRef)&text->analysis;
-    SBUInteger listIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, index);
-
-    if (paragraphIndex) {
-        *paragraphIndex = listIndex;
-    }
-
-    return ListGetRef(&analysis->paragraphs, listIndex);
-}
-
-/**
- * Reports a range through optional out-parameters, as an offset and a length.
- */
-static void SetEffectiveRange(SBUInteger rangeStart, SBUInteger rangeEnd,
-    SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
-{
-    if (effectiveOffset) {
-        *effectiveOffset = rangeStart;
-    }
-    if (effectiveLength) {
-        *effectiveLength = rangeEnd - rangeStart;
-    }
-}
-
-/**
- * Fills a dictionary with the attributes of a stored entry that match a filter.
- */
-static void FilterEntryAttributes(const AttributeEntry *entry, const SBAttributeFilter *filter,
-    AttributeDictionaryRef output)
-{
-    AttributeDictionaryFilter(&entry->attributes, filter, output);
-}
-
-/**
- * Returns the end of the run, starting at `index` and ending no later than `rangeEnd`, over which
- * the attributes selected by `filter` stay the same. The attributes at `index` are put in `output`
- * if it is not `NULL`.
- */
-static SBUInteger GetAttributeRunEnd(SBTextRef text, SBUInteger index, SBUInteger rangeEnd,
-    const SBAttributeFilter *filter, AttributeDictionaryRef output)
-{
-    AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
-    SBUInteger runEnd = index;
-
-    AttributeManagerGetOnwardRun(manager, &runEnd, rangeEnd, filter, output);
-
-    return runEnd;
-}
-
-/**
- * Returns the end of the run, starting at `index` and ending no later than `rangeEnd`, over which
- * the paragraph, the resolved level and the script stay the same, as selected by `boundaries`.
- */
-static SBUInteger GetAnalysisRunEnd(SBTextRef text, SBUInteger index, SBUInteger rangeEnd,
-    SBTextRunBoundary boundaries, SBUInteger paragraphIndex, SBLevel runLevel, SBScript runScript)
-{
-    const SBTextRunBoundary propertyBoundaries = SBTextRunBoundaryLevel
-                                               | SBTextRunBoundaryScript;
-    TextAnalysisRef analysis = (TextAnalysisRef)&text->analysis;
-    TextParagraphRef paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
-    SBUInteger runEnd = index;
-
-    while (runEnd < rangeEnd) {
-        SBUInteger paragraphStart;
-        SBUInteger paragraphEnd;
-        SBUInteger scanEnd;
-
-        /* The run reached the end of its paragraph; continue into the next one */
-        if (runEnd == paragraph->index + paragraph->length) {
-            paragraphIndex += 1;
-            paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
-        }
-
-        paragraphStart = paragraph->index;
-        paragraphEnd = paragraphStart + paragraph->length;
-        scanEnd = (paragraphEnd < rangeEnd ? paragraphEnd : rangeEnd);
-
-        if (boundaries & propertyBoundaries) {
-            const SBLevel *levels = paragraph->bidiParagraph->fixedLevels;
-            const SBScript *scripts = paragraph->scripts.items;
-
-            while (runEnd < scanEnd) {
-                SBUInteger offset = runEnd - paragraphStart;
-
-                if ((boundaries & SBTextRunBoundaryLevel) && levels[offset] != runLevel) {
-                    break;
-                }
-                if ((boundaries & SBTextRunBoundaryScript) && scripts[offset] != runScript) {
-                    break;
-                }
-
-                runEnd += 1;
-            }
-        } else {
-            runEnd = scanEnd;
-        }
-
-        /* Stop at a property change, or at the paragraph end if requested */
-        if (runEnd < scanEnd || (boundaries & SBTextRunBoundaryParagraph)) {
-            break;
-        }
-    }
-
-    return runEnd;
-}
-
 SBUInteger SBTextGetRunInfo(SBTextRef text, SBUInteger index, SBUInteger maxLength,
-    SBTextRunBoundary boundaries, const SBAttributeFilter *attributeFilter,
-    SBLevel *resolvedLevel, SBScript *script, SBAttributeListRef attributeList)
+    SBTextRunBoundary boundaries, const SBAttributeFilter *attributeFilter, SBLevel *resolvedLevel,
+    SBScript *script, SBAttributeListRef attributeList)
 {
     const SBTextRunBoundary analysisBoundaries = SBTextRunBoundaryParagraph
                                                | SBTextRunBoundaryLevel
                                                | SBTextRunBoundaryScript;
     const SBTextRunBoundary propertyBoundaries = SBTextRunBoundaryLevel
                                                | SBTextRunBoundaryScript;
-    SBAttributeRegistryRef registry = text->attributeRegistry;
     SBUInteger textLength = text->buffer.codeUnits.count;
-    SBLevel runLevel = SBLevelInvalid;
-    SBScript runScript = SBScriptNil;
-    SBUInteger rangeEnd;
+    SBBoolean isEditing = text->isEditing;
+    SBUInteger runLength = 0;
 
     /*
      * The index MUST be valid, the length MUST NOT be zero, the filter MUST NOT combine an
      * attribute ID with a group, and levels and scripts MUST NOT end a run in a batch of edits.
      */
     SBAssert(index < textLength && maxLength > 0 && SBAttributeFilterIsValid(attributeFilter)
-        && !(text->isEditing && (boundaries & propertyBoundaries)));
+        && !(isEditing && (boundaries & propertyBoundaries)));
 
-    if (index >= textLength) {
-        return 0;
-    }
+    if (index < textLength) {
+        SBUInteger rangeEnd = index + maxLength;
+        SBLevel runLevel = SBLevelInvalid;
+        SBScript runScript = SBScriptNil;
 
-    /* Levels and scripts are only resolved when the batch of edits ends */
-    if (text->isEditing) {
-        boundaries &= SBTextRunBoundaryParagraph | SBTextRunBoundaryAttribute;
-    }
-
-    /* Clamp the bound to the end of the text without overflowing */
-    if (maxLength > textLength - index) {
-        maxLength = textLength - index;
-    }
-    rangeEnd = index + maxLength;
-
-    /* Find the attributes, shrinking the range to the end of the attribute run if requested */
-    if (attributeList && registry) {
-        AttributeDictionary dictionary;
-
-        /* Bind the list to the registry of the text, then fill it through a dictionary */
-        SBAttributeListBindRegistry(attributeList, registry);
-        AttributeDictionaryInitializeWithList(&dictionary, attributeList);
-
-        if (boundaries & SBTextRunBoundaryAttribute) {
-            rangeEnd = GetAttributeRunEnd(text, index, rangeEnd, attributeFilter, &dictionary);
-        } else {
-            AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
-            AttributeEntry *entry = AttributeManagerFindEntry(manager, index, NULL, NULL);
-
-            FilterEntryAttributes(entry, attributeFilter, &dictionary);
+        /* Levels and scripts are only resolved when the batch of edits ends */
+        if (isEditing) {
+            boundaries &= SBTextRunBoundaryParagraph | SBTextRunBoundaryAttribute;
+        }
+        if (maxLength > textLength - index) {
+            rangeEnd = textLength;
         }
 
-        AttributeDictionaryFinalize(&dictionary);
-    } else {
-        if (attributeList) {
-            SBAttributeListClear(attributeList);
+        rangeEnd = GetAttributeRunEnd(text, index, rangeEnd, boundaries, attributeFilter,
+            attributeList);
+
+        if (!isEditing) {
+            runLevel = SBTextGetResolvedLevelAtIndex(text, index);
+            runScript = SBTextGetScriptAtIndex(text, index);
         }
-        if ((boundaries & SBTextRunBoundaryAttribute) && registry) {
-            rangeEnd = GetAttributeRunEnd(text, index, rangeEnd, attributeFilter, NULL);
-        }
-    }
-
-    /* Find the level and script, shrinking the range to the end of their run if requested */
-    if ((boundaries & analysisBoundaries) || (!text->isEditing && (resolvedLevel || script))) {
-        SBUInteger paragraphIndex;
-        TextParagraphRef paragraph;
-
-        paragraph = GetCodeUnitParagraph(text, index, &paragraphIndex);
-
-        if (!text->isEditing) {
-            runLevel = paragraph->bidiParagraph->fixedLevels[index - paragraph->index];
-            runScript = paragraph->scripts.items[index - paragraph->index];
-        }
-
         if (boundaries & analysisBoundaries) {
-            rangeEnd = GetAnalysisRunEnd(text, index, rangeEnd, boundaries, paragraphIndex,
-                runLevel, runScript);
+            rangeEnd = GetAnalysisRunEnd(text, index, rangeEnd, boundaries, runLevel, runScript);
         }
+
+        if (resolvedLevel) {
+            *resolvedLevel = runLevel;
+        }
+        if (script) {
+            *script = runScript;
+        }
+
+        runLength = rangeEnd - index;
     }
 
-    if (resolvedLevel) {
-        *resolvedLevel = runLevel;
-    }
-    if (script) {
-        *script = runScript;
-    }
-
-    return rangeEnd - index;
+    return runLength;
 }
 
 SBLevel SBTextGetResolvedLevelAtIndex(SBTextRef text, SBUInteger index)
@@ -398,7 +536,7 @@ SBLevel SBTextGetResolvedLevelAtIndex(SBTextRef text, SBUInteger index)
     /* The index MUST be valid and the text MUST NOT be in a batch of edits. */
     SBAssert(index < text->buffer.codeUnits.count && !text->isEditing);
 
-    paragraph = GetCodeUnitParagraph(text, index, NULL);
+    paragraph = GetCodeUnitParagraph(text, index);
 
     return paragraph->bidiParagraph->fixedLevels[index - paragraph->index];
 }
@@ -410,211 +548,92 @@ SBScript SBTextGetScriptAtIndex(SBTextRef text, SBUInteger index)
     /* The index MUST be valid and the text MUST NOT be in a batch of edits. */
     SBAssert(index < text->buffer.codeUnits.count && !text->isEditing);
 
-    paragraph = GetCodeUnitParagraph(text, index, NULL);
+    paragraph = GetCodeUnitParagraph(text, index);
 
     return paragraph->scripts.items[index - paragraph->index];
 }
 
-const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index,
-    SBAttributeID attributeID, SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
+const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index, SBAttributeID attributeID,
+    SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
 {
-    SBUInteger textLength = text->buffer.codeUnits.count;
-    SBUInteger rangeStart = 0;
-    SBUInteger rangeEnd = textLength;
-    const void *value = NULL;
+    SBUInteger startIndex = 0;
+    SBUInteger endIndex = text->buffer.codeUnits.count;
+    const void *attributeValue = NULL;
 
     /* The index MUST be valid. */
-    SBAssert(index < textLength);
+    SBAssert(index < text->buffer.codeUnits.count);
 
     if (text->attributeRegistry) {
         AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
-        AttributeEntry *entry;
+        AttributeEntry *attributeEntry;
 
         /* The value stays the same over the stored entry holding the code unit */
-        entry = AttributeManagerFindEntry(manager, index, NULL, &rangeEnd);
-        rangeStart = entry->index;
-        value = AttributeDictionaryFindValue(&entry->attributes, attributeID);
+        attributeEntry = AttributeManagerFindEntry(manager, index, NULL, &endIndex);
+        startIndex = attributeEntry->index;
+        attributeValue = AttributeDictionaryFindValue(&attributeEntry->attributes, attributeID);
     }
 
-    SetEffectiveRange(rangeStart, rangeEnd, effectiveOffset, effectiveLength);
+    SetEffectiveRange(startIndex, endIndex, effectiveOffset, effectiveLength);
 
-    return value;
+    return attributeValue;
 }
 
-void SBTextGetAttributes(SBTextRef text, SBUInteger index,
-    const SBAttributeFilter *attributeFilter, SBAttributeListRef attributeList,
-    SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
+void SBTextGetAttributes(SBTextRef text, SBUInteger index, const SBAttributeFilter *attributeFilter,
+    SBAttributeListRef attributeList, SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
 {
     SBAttributeRegistryRef registry = text->attributeRegistry;
-    SBUInteger textLength = text->buffer.codeUnits.count;
-    SBUInteger rangeStart = 0;
-    SBUInteger rangeEnd = textLength;
+    SBUInteger startIndex = 0;
+    SBUInteger endIndex = text->buffer.codeUnits.count;
 
     /* The index MUST be valid and the filter MUST NOT combine an attribute ID with a group. */
-    SBAssert(index < textLength && SBAttributeFilterIsValid(attributeFilter));
+    SBAssert(index < text->buffer.codeUnits.count && SBAttributeFilterIsValid(attributeFilter));
 
     if (registry) {
         AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
-        AttributeDictionary dictionary;
-        AttributeEntry *entry;
+        AttributeDictionary attributeDictionary;
+        AttributeEntry *attributeEntry;
 
         /* Bind the list to the registry of the text, then fill it through a dictionary */
         SBAttributeListBindRegistry(attributeList, registry);
-        AttributeDictionaryInitializeWithList(&dictionary, attributeList);
+        AttributeDictionaryInitializeWithList(&attributeDictionary, attributeList);
 
         /* The attributes stay the same over the stored entry holding the code unit */
-        entry = AttributeManagerFindEntry(manager, index, NULL, &rangeEnd);
-        rangeStart = entry->index;
-        FilterEntryAttributes(entry, attributeFilter, &dictionary);
+        attributeEntry = AttributeManagerFindEntry(manager, index, NULL, &endIndex);
+        startIndex = attributeEntry->index;
+        AttributeDictionaryFilter(&attributeEntry->attributes, attributeFilter,
+            &attributeDictionary);
 
-        AttributeDictionaryFinalize(&dictionary);
+        AttributeDictionaryFinalize(&attributeDictionary);
     } else {
         SBAttributeListClear(attributeList);
     }
 
-    SetEffectiveRange(rangeStart, rangeEnd, effectiveOffset, effectiveLength);
+    SetEffectiveRange(startIndex, endIndex, effectiveOffset, effectiveLength);
 }
 
 void SBTextEnumerateVisualRuns(SBTextRef text, SBUInteger lineOffset, SBUInteger lineLength,
     SBTextVisualRunFunc func, void *info)
 {
-    TextAnalysisRef analysis = (TextAnalysisRef)&text->analysis;
     SBUInteger textLength = text->buffer.codeUnits.count;
-    SBUInteger startIndex;
-    SBUInteger endIndex;
-    SBUInteger paragraphIndex;
-    TextParagraphRef paragraph;
-    SBBoolean forwardMode;
 
     /* The range MUST be valid and the text MUST NOT be in a batch of edits. */
     SBAssert(lineOffset <= textLength && lineLength <= textLength - lineOffset
         && !text->isEditing);
 
-    if (lineOffset >= textLength || lineLength == 0) {
-        return;
-    }
-    if (lineLength > textLength - lineOffset) {
-        lineLength = textLength - lineOffset;
-    }
+    if (lineOffset < textLength && lineLength > 0) {
+        SBUInteger lineEnd = lineOffset + lineLength;
 
-    startIndex = lineOffset;
-    endIndex = lineOffset + lineLength;
-
-    /* The first paragraph of the range decides the order in which paragraph parts are visited */
-    paragraph = GetCodeUnitParagraph(text, startIndex, &paragraphIndex);
-    forwardMode = (paragraph->bidiParagraph->baseLevel & 1) == 0;
-
-    if (!forwardMode && (paragraph->index + paragraph->length) < endIndex) {
-        /* Start from the last paragraph of the range */
-        paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, endIndex - 1);
-    }
-
-    while (startIndex < endIndex) {
-        SBUInteger paragraphStart;
-        SBUInteger paragraphEnd;
-        SBParagraphRef bidiParagraph;
-        SBLineRef line;
-        SBBoolean shouldContinue;
-        SBUInteger runIndex;
-
-        paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
-        bidiParagraph = paragraph->bidiParagraph;
-
-        /* Clip the paragraph to the line */
-        paragraphStart = paragraph->index;
-        paragraphEnd = paragraphStart + paragraph->length;
-
-        if (paragraphStart < startIndex) {
-            paragraphStart = startIndex;
-        }
-        if (paragraphEnd > endIndex) {
-            paragraphEnd = endIndex;
+        if (lineLength > textLength - lineOffset) {
+            lineEnd = textLength;
         }
 
-        /* Treat the paragraph part as a line of its own */
-        line = SBLineCreate(
-            BidiTypesBufferGetPtr((BidiTypesBufferRef)&text->bidiTypes, paragraphStart),
-            &bidiParagraph->fixedLevels[paragraphStart - paragraph->index],
-            bidiParagraph->baseLevel, bidiParagraph->stringEncoding,
-            paragraphStart, paragraphEnd - paragraphStart);
-
-        if (!line) {
-            return;
-        }
-
-        shouldContinue = SBTrue;
-
-        for (runIndex = 0; runIndex < line->runCount; runIndex++) {
-            shouldContinue = func(&line->fixedRuns[runIndex], info);
-
-            if (!shouldContinue) {
-                break;
-            }
-        }
-
-        SBLineRelease(line);
-
-        if (!shouldContinue) {
-            return;
-        }
-
-        /* Move to the next paragraph part in the visiting order */
-        if (forwardMode) {
-            startIndex = paragraphEnd;
-            paragraphIndex += 1;
-        } else {
-            endIndex = paragraphStart;
-            paragraphIndex -= 1;
-        }
+        EnumerateRangeRuns(text, lineOffset, lineEnd, func, info);
     }
 }
 
 /* =========================================================================
  * Mutable Text Implementation
  * ========================================================================= */
-
-static void FinalizeMutableText(ObjectRef object)
-{
-    SBMutableTextRef text = object;
-
-    AttributeManagerFinalize(&text->attributeManager);
-    TextAnalysisFinalize(&text->analysis);
-    BidiTypesBufferFinalize(&text->bidiTypes);
-    TextBufferFinalize(&text->buffer);
-
-    if (text->attributeRegistry) {
-        SBAttributeRegistryRelease(text->attributeRegistry);
-    }
-}
-
-SB_INTERNAL SBMutableTextRef SBTextCreateMutableWithParameters(SBStringEncoding encoding,
-    SBAttributeRegistryRef attributeRegistry, SBLevel baseLevel,
-    const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext)
-{
-    const SBUInteger size = sizeof(SBText);
-    void *pointer = NULL;
-    SBMutableTextRef text;
-
-    text = ObjectCreate(&size, 1, &pointer, FinalizeMutableText);
-
-    if (text) {
-        if (attributeRegistry) {
-            attributeRegistry = SBAttributeRegistryRetain(attributeRegistry);
-        }
-
-        text->isMutable = SBTrue;
-        text->isEditing = SBFalse;
-        text->attributeRegistry = attributeRegistry;
-
-        TextBufferInitialize(&text->buffer, encoding);
-        BidiTypesBufferInitialize(&text->bidiTypes);
-        TextAnalysisInitialize(&text->analysis, text, baseLevel, userInfoProtocol,
-            userInfoContext);
-        AttributeManagerInitialize(&text->attributeManager, &text->analysis, attributeRegistry);
-    }
-
-    return text;
-}
 
 SBMutableTextRef SBTextCreateMutable(SBStringEncoding encoding, SBTextConfigRef config)
 {
@@ -627,30 +646,28 @@ SBMutableTextRef SBTextCreateMutable(SBStringEncoding encoding, SBTextConfigRef 
         text = SBTextCreateMutableWithParameters(encoding, NULL, SBLevelDefaultLTR, NULL, NULL);
     }
 
-    if (text) {
-        /* TODO: Apply default attributes */
-    }
+    /* TODO: Apply default attributes */
 
     return text;
 }
 
 SBMutableTextRef SBTextCreateMutableCopy(SBTextRef text)
 {
-    SBMutableTextRef copy = SBTextCreateMutableWithParameters(text->buffer.encoding,
-        text->attributeRegistry, text->analysis.baseLevel, &text->analysis.userInfoProtocol,
-        text->analysis.userInfoContext);
+    const TextAnalysis *analysis = &text->analysis;
+    SBMutableTextRef textCopy;
 
-    if (copy) {
-        TextBufferCopyCodeUnits(&copy->buffer, &text->buffer);
-        BidiTypesBufferCopyBidiTypes(&copy->bidiTypes, &text->bidiTypes);
-        TextAnalysisCopyParagraphs(&copy->analysis, &text->analysis);
-        TextAnalysisFlush(&copy->analysis, &copy->buffer, &copy->bidiTypes);
+    textCopy = SBTextCreateMutableWithParameters(text->buffer.encoding, text->attributeRegistry,
+        analysis->baseLevel, &analysis->userInfoProtocol, analysis->userInfoContext);
 
-        /* Copy attributes */
-        AttributeManagerCopyAttributes(&copy->attributeManager, &text->attributeManager);
+    if (textCopy) {
+        TextBufferCopyCodeUnits(&textCopy->buffer, &text->buffer);
+        BidiTypesBufferCopyBidiTypes(&textCopy->bidiTypes, &text->bidiTypes);
+        TextAnalysisCopyParagraphs(&textCopy->analysis, analysis);
+        TextAnalysisFlush(&textCopy->analysis, &textCopy->buffer, &textCopy->bidiTypes);
+        AttributeManagerCopyAttributes(&textCopy->attributeManager, &text->attributeManager);
     }
 
-    return copy;
+    return textCopy;
 }
 
 void SBTextBeginEditing(SBMutableTextRef text)
@@ -658,12 +675,10 @@ void SBTextBeginEditing(SBMutableTextRef text)
     /* The text MUST be mutable. */
     SBAssert(text->isMutable);
 
-    if (!text->isMutable) {
-        return;
+    if (text->isMutable) {
+        text->isEditing = SBTrue;
+        TextAnalysisSetUserInfoDeferred(&text->analysis, SBTrue);
     }
-
-    text->isEditing = SBTrue;
-    TextAnalysisSetUserInfoDeferred(&text->analysis, SBTrue);
 }
 
 void SBTextEndEditing(SBMutableTextRef text)
@@ -671,178 +686,128 @@ void SBTextEndEditing(SBMutableTextRef text)
     /* The text MUST be mutable. */
     SBAssert(text->isMutable);
 
-    if (!text->isMutable) {
-        return;
+    /* The batch ends before the analysis, so that the provider of user infos can query the text */
+    if (text->isMutable) {
+        text->isEditing = SBFalse;
+        TextAnalysisSetUserInfoDeferred(&text->analysis, SBFalse);
+        TextAnalysisFlush(&text->analysis, &text->buffer, &text->bidiTypes);
     }
-
-    /* The batch ends before the flush, so that the provider of user infos can query the text. */
-    TextAnalysisSetUserInfoDeferred(&text->analysis, SBFalse);
-    text->isEditing = SBFalse;
-    TextAnalysisFlush(&text->analysis, &text->buffer, &text->bidiTypes);
 }
 
-void SBTextSetCodeUnits(SBMutableTextRef text,
-    const void *codeUnits, SBUInteger codeUnitCount)
+void SBTextSetCodeUnits(SBMutableTextRef text, const void *codeUnits, SBUInteger codeUnitCount)
 {
-    SBUInteger oldLength;
+    TextAnalysisRef analysis = &text->analysis;
+    TextBufferRef textBuffer = &text->buffer;
+    BidiTypesBufferRef bidiTypesBuffer = &text->bidiTypes;
+    SBUInteger oldLength = textBuffer->codeUnits.count;
 
     /* The text MUST be mutable. */
     SBAssert(text->isMutable);
 
-    if (!text->isMutable) {
-        return;
-    }
+    if (text->isMutable && (oldLength > 0 || codeUnitCount > 0)) {
+        TextBufferReplaceCodeUnits(textBuffer, 0, oldLength, codeUnits, codeUnitCount);
+        BidiTypesBufferReplaceRange(bidiTypesBuffer, textBuffer, 0, oldLength, codeUnitCount);
+        TextAnalysisReplaceRange(analysis, textBuffer, bidiTypesBuffer, 0, oldLength,
+            codeUnitCount);
 
-    oldLength = text->buffer.codeUnits.count;
-
-    if (oldLength > 0 || codeUnitCount > 0) {
-        TextBufferReplaceCodeUnits(&text->buffer, 0, oldLength, codeUnits, codeUnitCount);
-        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, 0, oldLength, codeUnitCount);
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes,
-            0, oldLength, codeUnitCount);
-
-        /* Remove the attributes with the old content, so that the new content has none */
+        /* The new code units take none of the attributes of the old ones */
         AttributeManagerDeleteRange(&text->attributeManager, 0, oldLength);
         AttributeManagerInsertRange(&text->attributeManager, 0, codeUnitCount);
 
-        if (!text->isEditing) {
-            /* Perform immediate analysis if not in batch editing mode */
-            TextAnalysisFlush(&text->analysis, &text->buffer, &text->bidiTypes);
-        }
+        AnalyzeIfNotEditing(text);
     }
 }
 
-void SBTextAppendCodeUnits(SBMutableTextRef text,
-    const void *codeUnits, SBUInteger codeUnitCount)
+void SBTextAppendCodeUnits(SBMutableTextRef text, const void *codeUnits, SBUInteger codeUnitCount)
 {
-    /* The text MUST be mutable. */
-    SBAssert(text->isMutable);
-
-    if (!text->isMutable) {
-        return;
-    }
-
     SBTextInsertCodeUnits(text, text->buffer.codeUnits.count, codeUnits, codeUnitCount);
 }
 
-void SBTextInsertCodeUnits(SBMutableTextRef text, SBUInteger index,
-    const void *codeUnits, SBUInteger codeUnitCount)
+void SBTextInsertCodeUnits(SBMutableTextRef text, SBUInteger index, const void *codeUnits,
+    SBUInteger codeUnitCount)
 {
+    TextAnalysisRef analysis = &text->analysis;
+    TextBufferRef textBuffer = &text->buffer;
+    BidiTypesBufferRef bidiTypesBuffer = &text->bidiTypes;
+
     /* The text MUST be mutable and the index MUST be valid. */
-    SBAssert(text->isMutable && index <= text->buffer.codeUnits.count);
+    SBAssert(text->isMutable && index <= textBuffer->codeUnits.count);
 
-    if (!text->isMutable) {
-        return;
-    }
-
-    if (codeUnitCount > 0) {
-        /* Splice into the raw code-unit storage */
-        TextBufferInsertCodeUnits(&text->buffer, index, codeUnits, codeUnitCount);
-
-        /* Re-derive bidi types immediately; paragraph boundaries need them as input */
-        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, index, 0, codeUnitCount);
-
-        /* Re-derive paragraph boundaries; scripts/levels stay deferred */
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes,
-            index, 0, codeUnitCount);
-
-        /* Reserve attribute manager space */
+    if (text->isMutable && codeUnitCount > 0) {
+        TextBufferInsertCodeUnits(textBuffer, index, codeUnits, codeUnitCount);
+        BidiTypesBufferInsertRange(bidiTypesBuffer, textBuffer, index, codeUnitCount);
+        TextAnalysisInsertRange(analysis, textBuffer, bidiTypesBuffer, index, codeUnitCount);
         AttributeManagerInsertRange(&text->attributeManager, index, codeUnitCount);
 
-        /* Perform immediate analysis if not in batch editing mode */
-        if (!text->isEditing) {
-            TextAnalysisFlush(&text->analysis, &text->buffer, &text->bidiTypes);
-        }
+        AnalyzeIfNotEditing(text);
     }
 }
 
 void SBTextDeleteCodeUnits(SBMutableTextRef text, SBUInteger offset, SBUInteger length)
 {
-    SBUInteger rangeEnd = offset + length;
-    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
+    TextAnalysisRef analysis = &text->analysis;
+    TextBufferRef textBuffer = &text->buffer;
+    BidiTypesBufferRef bidiTypesBuffer = &text->bidiTypes;
+    SBBoolean isRangeValid = IsEditRangeValid(text, offset, length);
 
     /* The text MUST be mutable and the range MUST be valid. */
     SBAssert(text->isMutable && isRangeValid);
 
-    if (!text->isMutable) {
-        return;
-    }
-
-    if (length > 0) {
-        TextBufferDeleteCodeUnits(&text->buffer, offset, length);
-        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, offset, length, 0);
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes,
-            offset, length, 0);
+    if (text->isMutable && length > 0) {
+        TextBufferDeleteCodeUnits(textBuffer, offset, length);
+        BidiTypesBufferDeleteRange(bidiTypesBuffer, textBuffer, offset, length);
+        TextAnalysisDeleteRange(analysis, textBuffer, bidiTypesBuffer, offset, length);
         AttributeManagerDeleteRange(&text->attributeManager, offset, length);
 
-        if (!text->isEditing) {
-            /* Perform immediate analysis if not in batch editing mode */
-            TextAnalysisFlush(&text->analysis, &text->buffer, &text->bidiTypes);
-        }
+        AnalyzeIfNotEditing(text);
     }
 }
 
 void SBTextReplaceCodeUnits(SBMutableTextRef text, SBUInteger offset, SBUInteger length,
     const void *codeUnits, SBUInteger codeUnitCount)
 {
-    SBUInteger rangeEnd = offset + length;
-    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
+    TextAnalysisRef analysis = &text->analysis;
+    TextBufferRef textBuffer = &text->buffer;
+    BidiTypesBufferRef bidiTypesBuffer = &text->bidiTypes;
+    SBBoolean isRangeValid = IsEditRangeValid(text, offset, length);
 
     /* The text MUST be mutable and the range MUST be valid. */
     SBAssert(text->isMutable && isRangeValid);
 
-    if (!text->isMutable) {
-        return;
-    }
-
-    if (length > 0 || codeUnitCount > 0) {
-        TextBufferReplaceCodeUnits(&text->buffer, offset, length, codeUnits, codeUnitCount);
-        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, offset, length,
+    if (text->isMutable && (length > 0 || codeUnitCount > 0)) {
+        TextBufferReplaceCodeUnits(textBuffer, offset, length, codeUnits, codeUnitCount);
+        BidiTypesBufferReplaceRange(bidiTypesBuffer, textBuffer, offset, length, codeUnitCount);
+        TextAnalysisReplaceRange(analysis, textBuffer, bidiTypesBuffer, offset, length,
             codeUnitCount);
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes,
-            offset, length, codeUnitCount);
         AttributeManagerReplaceRange(&text->attributeManager, offset, length, codeUnitCount);
 
-        if (!text->isEditing) {
-            /* Perform immediate analysis if not in batch editing mode */
-            TextAnalysisFlush(&text->analysis, &text->buffer, &text->bidiTypes);
-        }
+        AnalyzeIfNotEditing(text);
     }
 }
 
 void SBTextSetAttribute(SBMutableTextRef text, SBUInteger offset, SBUInteger length,
     SBAttributeID attributeID, const void *attributeValue)
 {
-    SBUInteger rangeEnd = offset + length;
-    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
+    SBBoolean isRangeValid = IsEditRangeValid(text, offset, length);
 
     /* The text MUST be mutable and the range MUST be valid. */
     SBAssert(text->isMutable && isRangeValid);
 
-    if (!text->isMutable) {
-        return;
-    }
-
-    if (length > 0) {
-        AttributeManagerSetAttribute(&text->attributeManager,
-            offset, length, attributeID, attributeValue);
+    if (text->isMutable && length > 0) {
+        AttributeManagerSetAttribute(&text->attributeManager, offset, length, attributeID,
+            attributeValue);
     }
 }
 
 void SBTextRemoveAttribute(SBMutableTextRef text, SBUInteger offset, SBUInteger length,
     SBAttributeID attributeID)
 {
-    SBUInteger rangeEnd = offset + length;
-    SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
+    SBBoolean isRangeValid = IsEditRangeValid(text, offset, length);
 
     /* The text MUST be mutable and the range MUST be valid. */
     SBAssert(text->isMutable && isRangeValid);
 
-    if (!text->isMutable) {
-        return;
-    }
-
-    if (length > 0) {
+    if (text->isMutable && length > 0) {
         AttributeManagerRemoveAttribute(&text->attributeManager, offset, length, attributeID);
     }
 }
