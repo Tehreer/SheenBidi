@@ -61,7 +61,7 @@ SB_INTERNAL void SBAttributeRegistryReleaseAttribute(SBAttributeRegistryRef regi
  * `valueSize` bytes.
  */
 SB_INTERNAL SBBoolean SBAttributeRegistryIsEqualAttribute(SBAttributeRegistryRef registry,
-    const void *first, const void *second);
+    const void *firstValue, const void *secondValue);
 
 /**
  * Returns the stored info of an attribute, or `NULL` if the ID does not exist in the registry.
