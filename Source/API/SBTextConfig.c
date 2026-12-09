@@ -45,10 +45,7 @@ SBTextConfigRef SBTextConfigCreate(void)
     if (config) {
         config->attributeRegistry = NULL;
         config->baseLevel = SBLevelDefaultLTR;
-        config->userInfoProtocol.provide = NULL;
-        config->userInfoProtocol.retain = NULL;
-        config->userInfoProtocol.release = NULL;
-        config->userInfoContext = NULL;
+        SBTextConfigSetParagraphUserInfoProtocol(config, NULL, NULL);
     }
 
     return config;
@@ -57,14 +54,15 @@ SBTextConfigRef SBTextConfigCreate(void)
 void SBTextConfigSetAttributeRegistry(SBTextConfigRef config,
     SBAttributeRegistryRef attributeRegistry)
 {
+    /* Retain the new registry before releasing the previous one, as both may be the same */
+    if (attributeRegistry) {
+        SBAttributeRegistryRetain(attributeRegistry);
+    }
     if (config->attributeRegistry) {
         SBAttributeRegistryRelease(config->attributeRegistry);
-        config->attributeRegistry = NULL;
     }
 
-    if (attributeRegistry) {
-        config->attributeRegistry = SBAttributeRegistryRetain(attributeRegistry);
-    }
+    config->attributeRegistry = attributeRegistry;
 }
 
 void SBTextConfigSetBaseLevel(SBTextConfigRef config, SBLevel baseLevel)
