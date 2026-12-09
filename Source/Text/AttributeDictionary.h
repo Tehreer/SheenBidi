@@ -21,115 +21,87 @@
 
 #if SB_TEXT_API_SUPPORTED
 
+#include <SheenBidi/SBAttributeInfo.h>
 #include <SheenBidi/SBAttributeRegistry.h>
+
 #include <API/SBAttributeList.h>
 
+/**
+ * A set of attributes sorted by ID, holding a reference to each value through its registry.
+ */
 typedef struct _AttributeDictionary {
     SBAttributeListRef _list;
 } AttributeDictionary, *AttributeDictionaryRef;
 
 /**
- * Initializes an attribute dictionary, allocating a fresh, independently-retained
- * `SBAttributeListRef` (via `SBAttributeListCreateWithRegistry`) to back its storage.
+ * Initializes an empty dictionary backed by a new attribute list bound to `registry`.
  */
 SB_INTERNAL void AttributeDictionaryInitialize(AttributeDictionaryRef dictionary,
     SBAttributeRegistryRef registry);
 
 /**
- * Initializes an attribute dictionary backed by an existing attribute list, which is retained. The
- * list MUST already be bound to a registry.
+ * Initializes a dictionary backed by an existing list, which MUST be bound to a registry.
  */
 SB_INTERNAL void AttributeDictionaryInitializeWithList(AttributeDictionaryRef dictionary,
-    SBAttributeListRef list);
+    SBAttributeListRef attributeList);
 
 /**
- * Finalizes an attribute dictionary, releasing its own reference to the underlying attribute
- * list. If no other reference was taken, the list's values are released and its storage is freed.
+ * Finalizes a dictionary, releasing its reference to the backing list.
  */
 SB_INTERNAL void AttributeDictionaryFinalize(AttributeDictionaryRef dictionary);
 
 /**
- * Creates a new attribute dictionary on the heap.
+ * Returns the number of attributes in a dictionary.
  */
-SB_INTERNAL AttributeDictionaryRef AttributeDictionaryCreate(SBAttributeRegistryRef registry);
-
-/**
- * Finalizes and deallocates an attribute dictionary previously obtained from
- * `AttributeDictionaryCreate`.
- */
-SB_INTERNAL void AttributeDictionaryDestroy(AttributeDictionaryRef dictionary);
-
 #define AttributeDictionaryGetCount(dictionary)     \
     SBAttributeListSize((dictionary)->_list)
 
 /**
- * Checks whether an attribute dictionary is empty.
- */
-SB_INTERNAL SBBoolean AttributeDictionaryIsEmpty(AttributeDictionaryRef dictionary);
-
-/**
- * Clears this dictionary and copies all attributes from the source, retaining their values
- * through the source's registry (`other`'s underlying list's stored registry).
+ * Replaces the attributes of a dictionary with those of another one of the same registry.
  */
 SB_INTERNAL void AttributeDictionarySet(AttributeDictionaryRef dictionary,
-    AttributeDictionaryRef other);
+    const AttributeDictionary *otherDictionary);
 
 /**
- * Adds or updates an attribute item in the dictionary, retaining the value through the
- * dictionary's own registry (its underlying list's stored registry).
- *
- * If the attribute exists, updates its value; otherwise inserts it in sorted order.
+ * Adds an attribute, or replaces its value if the dictionary already has it.
  */
 SB_INTERNAL void AttributeDictionaryPut(AttributeDictionaryRef dictionary,
-    SBAttributeID attributeID, const void *attributeValue, SBBoolean *unchanged);
+    SBAttributeID attributeID, const void *attributeValue);
 
 /**
- * Merges all attributes from another dictionary into this dictionary, retaining values through
- * the destination dictionary's own registry.
+ * Puts every attribute of another dictionary into a dictionary.
  */
 SB_INTERNAL void AttributeDictionaryMerge(AttributeDictionaryRef dictionary,
-    AttributeDictionaryRef other, SBBoolean *unchanged);
+    const AttributeDictionary *otherDictionary);
 
 /**
- * Retrieves filtered attributes matching the specified scope and group. Each matching value is
- * retained anew into `result` through its underlying list's registry, so `result` becomes an
- * independent owner of its filtered contents and must be cleared, finalized, or destroyed
- * normally once no longer needed -- it does not borrow from `dictionary`.
+ * Replaces the attributes of `result` with those of a dictionary matching a filter, which selects
+ * all of them if it is `NULL`.
  */
-SB_INTERNAL void AttributeDictionaryFilter(AttributeDictionaryRef dictionary,
-    SBAttributeScope targetScope, SBAttributeGroup targetGroup, AttributeDictionaryRef result);
+SB_INTERNAL void AttributeDictionaryFilter(const AttributeDictionary *dictionary,
+    const SBAttributeFilter *filter, AttributeDictionaryRef filteredDictionary);
 
 /**
- * Searches for an attribute value by ID.
+ * Returns the value of an attribute, or `NULL` if the dictionary does not have it.
  */
-SB_INTERNAL const void *AttributeDictionaryFindValue(AttributeDictionaryRef dictionary,
+SB_INTERNAL const void *AttributeDictionaryFindValue(const AttributeDictionary *dictionary,
     SBAttributeID attributeID);
 
 /**
- * Checks if any attribute matching the specified scope and group exists in the dictionary.
+ * Checks whether two dictionaries have equal attributes matching a filter, which selects all of
+ * them if it is `NULL`.
  */
-SB_INTERNAL SBBoolean AttributeDictionaryMatchAny(AttributeDictionaryRef dictionary,
-    SBAttributeScope targetScope, SBAttributeGroup targetGroup);
+SB_INTERNAL SBBoolean AttributeDictionaryMatchAll(const AttributeDictionary *dictionary,
+    const SBAttributeFilter *filter, const AttributeDictionary *otherDictionary);
 
 /**
- * Checks if all filtered attributes have equal values between two dictionaries.
- *
- * Compares filtered attributes (by scope and group) for equality and verifies both dictionaries
- * have the same filtered content. Uses `dictionary`'s own registry for equality comparison.
- */
-SB_INTERNAL SBBoolean AttributeDictionaryMatchAll(AttributeDictionaryRef dictionary,
-    SBAttributeScope targetScope, SBAttributeGroup targetGroup, AttributeDictionaryRef other);
-
-/**
- * Removes an attribute with the specified ID, releasing its value through the dictionary's own
- * registry.
+ * Removes an attribute if the dictionary has it.
  */
 SB_INTERNAL void AttributeDictionaryRemove(AttributeDictionaryRef dictionary,
-    SBAttributeID attributeID, SBBoolean *unchanged);
+    SBAttributeID attributeID);
 
 /**
- * Removes all attributes from the dictionary, releasing their values through the dictionary's own
- * registry.
+ * Removes all attributes of a dictionary.
  */
 SB_INTERNAL void AttributeDictionaryClear(AttributeDictionaryRef dictionary);
 

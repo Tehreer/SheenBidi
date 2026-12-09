@@ -35,6 +35,22 @@ extern "C" {
 using namespace std;
 using namespace SheenBidi;
 
+static SBBoolean AttributeManagerGetOnwardRunByFilteringID(AttributeManagerRef manager,
+    SBUInteger *runStart, SBUInteger rangeEnd, SBAttributeID attributeID,
+    AttributeDictionaryRef output)
+{
+    SBAttributeFilter filter = { attributeID, SBAttributeGroupNone, SBAttributeScopeAny };
+    return AttributeManagerGetOnwardRun(manager, runStart, rangeEnd, &filter, output);
+}
+
+static SBBoolean AttributeManagerGetOnwardRunByFilteringCollection(AttributeManagerRef manager,
+    SBUInteger *runStart, SBUInteger rangeEnd, SBAttributeScope scope, SBAttributeGroup group,
+    AttributeDictionaryRef output)
+{
+    SBAttributeFilter filter = { SBAttributeIDNone, group, scope };
+    return AttributeManagerGetOnwardRun(manager, runStart, rangeEnd, &filter, output);
+}
+
 struct AttributeName {
     static constexpr auto Alignment = "alignment";
     static constexpr auto Color = "color";
@@ -279,7 +295,7 @@ static bool verifyAttribute(AttributeManagerRef manager, size_t index,
     SBAttributeID attributeID, const AttributeValue &expectedValue)
 {
     auto entry = AttributeManagerFindEntry(manager, index, nullptr, nullptr);
-    auto actualValue = AttributeDictionaryFindValue(entry->attributes, attributeID);
+    auto actualValue = AttributeDictionaryFindValue(&entry->attributes, attributeID);
     if (!actualValue) {
         return expectedValue == AttributeValue::None;
     }

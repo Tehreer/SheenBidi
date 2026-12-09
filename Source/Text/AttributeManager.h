@@ -28,152 +28,90 @@
 #include <Text/AttributeDictionary.h>
 #include <Text/TextAnalysis.h>
 
-typedef struct _AttributeDictionaryCache {
-    LIST(AttributeDictionaryRef) _attributeDicts;
-} AttributeDictionaryCache, *AttributeDictionaryCacheRef;
-
+/**
+ * The attributes of the code units from `index` up to the start of the next entry.
+ */
 typedef struct _AttributeEntry {
     SBUInteger index;
-    AttributeDictionaryRef attributes;
+    AttributeDictionary attributes;
 } AttributeEntry;
 
+/**
+ * The attributes of a text, as sorted entries covering all of its code units. Paragraph-scoped
+ * attributes are kept the same over each paragraph of `analysis`.
+ */
 typedef struct _AttributeManager {
     TextAnalysisRef analysis;
     SBAttributeRegistryRef _registry;
     SBUInteger _stringLength;
-    AttributeDictionaryCache _cache;
-    AttributeDictionary _tempDict;
     LIST(AttributeEntry) _entries;
 } AttributeManager, *AttributeManagerRef;
 
 /**
- * Initializes an attribute manager.
- *
- * Prepares the attribute manager for use by initializing its internal data structures. When a
- * registry is provided, the manager allocates a dictionary cache, a temporary dictionary for
- * operations, an entries list, and inserts the first entry at index 0 with an empty attribute
- * dictionary. If registry is NULL, the manager remains uninitialized and all subsequent operations
- * become no-ops.
+ * Initializes a manager for an empty text. Without a registry, every operation does nothing.
  */
-SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager,
-    TextAnalysisRef analysis, SBAttributeRegistryRef registry);
+SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager, TextAnalysisRef analysis,
+    SBAttributeRegistryRef registry);
 
 /**
- * Finalizes an attribute manager and releases all resources.
- *
- * Releases all attribute dictionaries managed by the manager, clears the dictionary cache, and
- * finalizes all internal data structures. After calling this function, the manager must not be used
- * until re-initialized.
+ * Finalizes a manager, releasing all attribute values.
  */
 SB_INTERNAL void AttributeManagerFinalize(AttributeManagerRef manager);
 
 /**
- * Copies all attributes from a source attribute manager to this manager.
- *
- * Creates deep copies of all attribute dictionaries from the source manager, preserving both the
- * entry indices and the attribute values. The process first removes and caches all existing entries
- * in the destination manager, reserves space for entries from the source, then iterates through
- * each source entry, copying its index and deep-copying its attribute dictionary (which retains all
- * attribute values through the registry).
- *
- * @note
- *      If the destination manager has no registry, this function returns immediately without
- *      performing any operations.
- * @note
- *      All existing entries and attributes in the destination manager are replaced, not appended
- *      to. The code unit count is also synchronized from the source.
+ * Replaces the attributes of a manager with those of another one of the same registry.
  */
 SB_INTERNAL void AttributeManagerCopyAttributes(AttributeManagerRef manager,
-    const AttributeManager *source);
+    const AttributeManager *sourceManager);
 
 /**
- * Finds the attribute entry containing a specific code unit index.
- *
- * Performs a binary search through the entries list to locate the entry that covers the given code
- * unit index. Each entry covers a range from its index to the start of the next entry (or to the
- * total code unit count for the last entry). Returns the entry reference and optionally sets the
- * entry index.
+ * Returns the entry holding a code unit, optionally reporting its list index and its end.
  */
 SB_INTERNAL AttributeEntry *AttributeManagerFindEntry(AttributeManagerRef manager,
     SBUInteger stringIndex, SBUInteger *entryIndex, SBUInteger *entryEnd);
 
 /**
- * Replaces a range of text and adjusts attribute entries accordingly.
- *
- * @note
- *      - For insertions (oldLength == 0), uses attributes from previous code unit
- *      - For replacements, uses attributes from first replaced code unit
- *      - Handles paragraph merging when text is deleted
+ * Updates the attributes after a range of code units was replaced; the analysis MUST already be
+ * updated. The new code units take the attributes of the first replaced code unit.
  */
-SB_INTERNAL void AttributeManagerReplaceRange(AttributeManagerRef manager,
-    SBUInteger replaceStart, SBUInteger oldLength, SBUInteger newLength);
-
-#define AttributeManagerReserveRange(manager, index, length) \
-    AttributeManagerReplaceRange(manager, index, 0, length)
-
-#define AttributeManagerRemoveRange(manager, index, length) \
-    AttributeManagerReplaceRange(manager, index, length, 0)
+SB_INTERNAL void AttributeManagerReplaceRange(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger oldLength, SBUInteger newLength);
 
 /**
- * Sets an attribute over a range of code units with automatic scope expansion.
- *
- * Applies an attribute to all code units in the specified range. For paragraph-scoped attributes,
- * automatically expands the range to include complete paragraphs at the boundaries, ensuring that
- * paragraph attributes apply uniformly across entire paragraphs rather than partial ones. The
- * attribute value is retained through the registry.
- * The implementation prepares a single-item dictionary containing the attribute and applies it over
- * the (possibly expanded) range using the standard apply operation.
+ * Updates the attributes after code units were inserted; the analysis MUST already be updated. The
+ * new code units take the attributes of the previous code unit, or of the next one at the start of
+ * a paragraph.
  */
-SB_INTERNAL void AttributeManagerSetAttribute(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger length, SBAttributeID attributeID, const void *attributeValue);
+SB_INTERNAL void AttributeManagerInsertRange(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length);
 
 /**
- * Removes an attribute from a range of code units with automatic scope shrinking.
- *
- * Removes a specific attribute from all code units in the specified range. For paragraph-scoped
- * attributes, automatically shrinks the range to exclude any partially covered paragraphs at the
- * boundaries, ensuring that paragraph attributes are only removed from fully covered paragraphs. If
- * the range shrinks to zero length, no operation is performed. If the manager has no registry, this
- * function returns immediately without performing any operations.
+ * Updates the attributes after a range of code units was deleted; the analysis MUST already be
+ * updated.
  */
-SB_INTERNAL void AttributeManagerRemoveAttribute(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger length, SBAttributeID attributeID);
+SB_INTERNAL void AttributeManagerDeleteRange(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length);
 
 /**
- * Retrieves the next contiguous run with uniform value for a specific attribute.
- *
- * Finds the next "run" starting from runStart, where a run is a maximal contiguous range of code
- * units that either all have the same value for the specified attribute, or all lack the attribute
- * entirely.
- * The function first clears the output dictionary, then checks if the starting position is beyond
- * rangeEnd. It locates the first entry, extracts and examines the attribute, then extends the run
- * as far as possible while the attribute remains either present with equal value (using registry
- * equality comparison) or consistently absent. Updates runStart to point to the end of the found
- * run (exclusive) and populates the output dictionary with the attribute item if present in the
- * run, or leaves it empty if the run represents absent attributes.
+ * Sets an attribute over a range, widened to whole paragraphs for a paragraph-scoped attribute.
  */
-SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringID(AttributeManagerRef manager,
-    SBUInteger *runStart, SBUInteger rangeEnd,
-    SBAttributeID attributeID, AttributeDictionaryRef output);
+SB_INTERNAL void AttributeManagerSetAttribute(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length, SBAttributeID attributeID, const void *attributeValue);
 
 /**
- * Retrieves the next contiguous run with uniform filtered attribute collection.
- *
- * Finds the next "run" starting from runStart, where a run is a maximal contiguous range of code
- * units that all have the same collection of attributes matching the specified scope and group
- * filters (or all have no matching attributes).
- * The function first clears the output dictionary, then checks if the starting position is beyond
- * rangeEnd. It locates the first entry and filters its attributes according to the scope and group.
- * If no matching attributes are found in the first entry, the run extends while no matching
- * attributes appear in subsequent entries. If matching attributes are found, the run extends while
- * all subsequent entries have exactly the same matching attributes (same IDs and equal values).
- * Updates runStart to point to the end of the found run (exclusive) and populates the output
- * dictionary with all matching attribute items from the run, or leaves it empty if the run
- * represents absence of matching attributes.
+ * Removes an attribute from a range, narrowed to whole paragraphs for a paragraph-scoped
+ * attribute.
  */
-SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringCollection(AttributeManagerRef manager,
-    SBUInteger *runStart, SBUInteger rangeEnd,
-    SBAttributeScope filterScope, SBAttributeGroup filterGroup, AttributeDictionaryRef output);
+SB_INTERNAL void AttributeManagerRemoveAttribute(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length, SBAttributeID attributeID);
+
+/**
+ * Moves `runStart` to the end of the run over which the attributes matching a filter stay the same,
+ * stopping at `rangeEnd`, and puts them in `output`. Returns `SBFalse` if no run is left.
+ */
+SB_INTERNAL SBBoolean AttributeManagerGetOnwardRun(AttributeManagerRef manager,
+    SBUInteger *runStart, SBUInteger rangeEnd, const SBAttributeFilter *filter,
+    AttributeDictionaryRef runAttributes);
 
 #endif
 

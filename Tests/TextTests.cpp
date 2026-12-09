@@ -255,6 +255,9 @@ void TextTests::run() {
     testAttributeAnyFilter();
     testAttributeListReuse();
     testAttributeRegistry();
+    testParagraphAttributesAfterBoundaryEdit();
+    testAttributesOfEmptiedText();
+    testAttributeValueRetention();
     testParagraphUserInfoProvider();
     testParagraphUserInfoInvalidation();
     testParagraphUserInfoCopySharing();
@@ -1437,6 +1440,36 @@ void TextTests::testRemoveAttribute() {
         SBTextRelease(text);
     }
 
+    // Test removing paragraph-scoped attribute from partially covered paragraphs
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        auto content = "First paragraph.\nSecond paragraph.";
+        SBTextAppendCodeUnits(text, content, 34);
+
+        AttributeValue centerAlign("center");
+        SBTextSetAttribute(text, 0, 34, AttributeID::Alignment, &centerAlign);
+
+        // Neither range covers a whole paragraph, so nothing is removed
+        SBTextRemoveAttribute(text, 0, 5, AttributeID::Alignment);
+        SBTextRemoveAttribute(text, 5, 15, AttributeID::Alignment);
+        SBTextRemoveAttribute(text, 20, 14, AttributeID::Alignment);
+
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {
+            {0, 34, {{AttributeID::Alignment, centerAlign}}}
+        });
+
+        // Only the fully covered first paragraph loses the attribute
+        SBTextRemoveAttribute(text, 0, 20, AttributeID::Alignment);
+
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {
+            {17, 17, {{AttributeID::Alignment, centerAlign}}}
+        });
+
+        SBTextRelease(text);
+    }
+
     // Test removing attribute from partial range
     {
         auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
@@ -2220,6 +2253,270 @@ void TextTests::testParagraphUserInfoCopySharing() {
 
     SBTextRelease(text);
     SBTextConfigRelease(config);
+}
+
+void TextTests::testParagraphAttributesAfterBoundaryEdit() {
+    AttributeValue left("left");
+    AttributeValue right("right");
+    AttributeValue red("red");
+
+    // Deleting a whole paragraph keeps the paragraph attributes of its neighbors.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "A\nB\nC", 5);
+        SBTextSetAttribute(text, 0, 1, AttributeID::Alignment, &left);
+        SBTextSetAttribute(text, 4, 1, AttributeID::Alignment, &right);
+
+        SBTextDeleteCodeUnits(text, 2, 2); // "A\nC", no paragraphs merge
+
+        verifyParagraphRanges(text, {{0, 2}, {2, 1}});
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {
+            {0, 2, {{AttributeID::Alignment, left}}},
+            {2, 1, {{AttributeID::Alignment, right}}}
+        });
+
+        SBTextRelease(text);
+    }
+
+    // Replacing a paragraph separator with another one keeps the paragraph attributes.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "AB\nCD", 5);
+        SBTextSetAttribute(text, 0, 1, AttributeID::Alignment, &left);
+        SBTextSetAttribute(text, 3, 1, AttributeID::Alignment, &right);
+
+        SBTextReplaceCodeUnits(text, 2, 1, "\n", 1);
+
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {
+            {0, 3, {{AttributeID::Alignment, left}}},
+            {3, 2, {{AttributeID::Alignment, right}}}
+        });
+
+        SBTextRelease(text);
+    }
+
+    // Deleting a separator merges the paragraphs, keeping the attributes of the first one.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "A\nB", 3);
+        SBTextSetAttribute(text, 0, 1, AttributeID::Alignment, &left);
+        SBTextSetAttribute(text, 2, 1, AttributeID::Alignment, &right);
+
+        SBTextDeleteCodeUnits(text, 1, 1);
+
+        verifyParagraphRanges(text, {{0, 2}});
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {
+            {0, 2, {{AttributeID::Alignment, left}}}
+        });
+
+        SBTextRelease(text);
+    }
+
+    // A paragraph attribute that only the second paragraph has is dropped when they merge, while
+    // character attributes stay where they are.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "A\nB", 3);
+        SBTextSetAttribute(text, 2, 1, AttributeID::Alignment, &right);
+        SBTextSetAttribute(text, 2, 1, AttributeID::Color, &red);
+
+        SBTextDeleteCodeUnits(text, 1, 1);
+
+        verifyParagraphRanges(text, {{0, 2}});
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {});
+        verifyAttributeRuns(text, SBAttributeScopeCharacter, {
+            {1, 1, {{AttributeID::Color, red}}}
+        });
+
+        SBTextRelease(text);
+    }
+
+    // Inserting at the start of a paragraph keeps the attributes of that paragraph.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "A\nB", 3);
+        SBTextSetAttribute(text, 0, 1, AttributeID::Alignment, &left);
+        SBTextSetAttribute(text, 2, 1, AttributeID::Alignment, &right);
+
+        SBTextInsertCodeUnits(text, 2, "x", 1);
+
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {
+            {0, 2, {{AttributeID::Alignment, left}}},
+            {2, 2, {{AttributeID::Alignment, right}}}
+        });
+
+        SBTextInsertCodeUnits(text, 2, "y\nz", 3); // "A\ny\nzxB"
+
+        verifyParagraphRanges(text, {{0, 2}, {2, 2}, {4, 3}});
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {
+            {0, 2, {{AttributeID::Alignment, left}}},
+            {2, 5, {{AttributeID::Alignment, right}}}
+        });
+
+        SBTextRelease(text);
+    }
+
+    // Completing a CR LF sequence at the start of an edit merges the paragraphs.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "A\rB", 3);
+        SBTextSetAttribute(text, 0, 1, AttributeID::Alignment, &left);
+        SBTextSetAttribute(text, 2, 1, AttributeID::Alignment, &right);
+
+        SBTextReplaceCodeUnits(text, 2, 1, "\n", 1);
+
+        verifyParagraphRanges(text, {{0, 3}});
+        verifyAttributeRuns(text, SBAttributeScopeParagraph, {
+            {0, 3, {{AttributeID::Alignment, left}}}
+        });
+
+        SBTextRelease(text);
+    }
+}
+
+void TextTests::testAttributesOfEmptiedText() {
+    AttributeValue red("red");
+
+    // Setting the code units removes all attributes.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "Hello World", 11);
+        SBTextSetAttribute(text, 0, 11, AttributeID::Color, &red);
+
+        SBTextSetCodeUnits(text, "New", 3);
+        assert(SBTextGetCodeUnitCount(text) == 3);
+
+        verifyAttributeRuns(text, SBAttributeScopeAny, {});
+
+        SBTextRelease(text);
+    }
+
+    // The same holds in a batch of edits.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextBeginEditing(text);
+        SBTextAppendCodeUnits(text, "Hello\nWorld", 11);
+        SBTextSetAttribute(text, 0, 5, AttributeID::Color, &red);
+        SBTextSetCodeUnits(text, "New\nText", 8);
+        SBTextEndEditing(text);
+
+        verifyParagraphRanges(text, {{0, 4}, {4, 4}});
+        verifyAttributeRuns(text, SBAttributeScopeAny, {});
+
+        SBTextRelease(text);
+    }
+
+    // Deleting all code units removes the attributes, even if a single run covers the text.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "Hello", 5);
+        SBTextSetAttribute(text, 0, 5, AttributeID::Color, &red);
+
+        SBTextDeleteCodeUnits(text, 0, 5);
+        SBTextAppendCodeUnits(text, "World", 5);
+
+        verifyAttributeRuns(text, SBAttributeScopeAny, {});
+
+        SBTextRelease(text);
+    }
+
+    // The same holds if several runs cover the text.
+    {
+        auto text = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        assert(text != nullptr);
+
+        SBTextAppendCodeUnits(text, "Hello", 5);
+        SBTextSetAttribute(text, 0, 2, AttributeID::Color, &red);
+
+        SBTextDeleteCodeUnits(text, 0, 5);
+        SBTextAppendCodeUnits(text, "World", 5);
+
+        verifyAttributeRuns(text, SBAttributeScopeAny, {});
+
+        SBTextRelease(text);
+    }
+}
+
+void TextTests::testAttributeValueRetention() {
+    struct CountedValue {
+        int refcount;
+    };
+    using CountedValueRef = CountedValue *;
+
+    auto retain = [](const void *value) -> const void * {
+        (*static_cast<const CountedValueRef *>(value))->refcount++;
+        return value;
+    };
+    auto release = [](const void *value) {
+        auto counted = *static_cast<const CountedValueRef *>(value);
+        assert(counted->refcount > 0);
+        counted->refcount--;
+    };
+
+    const vector<SBAttributeInfo> infos = {
+        {AttributeName::Color, 1, SBAttributeScopeCharacter},
+        {AttributeName::Alignment, 2, SBAttributeScopeParagraph}
+    };
+    SBAttributeValueProtocol protocol = { nullptr, retain, release };
+    auto registry = SBAttributeRegistryCreate(infos.data(), infos.size(),
+        sizeof(CountedValueRef), &protocol);
+    auto colorID = SBAttributeRegistryGetAttributeID(registry, AttributeName::Color);
+    auto alignmentID = SBAttributeRegistryGetAttributeID(registry, AttributeName::Alignment);
+
+    auto config = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(config, registry);
+
+    auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    assert(text != nullptr);
+
+    SBTextAppendCodeUnits(text, "A\nB\nC", 5);
+
+    CountedValue color = { 0 };
+    CountedValue left = { 0 };
+    CountedValue right = { 0 };
+    CountedValueRef colorRef = &color;
+    CountedValueRef leftRef = &left;
+    CountedValueRef rightRef = &right;
+
+    // A removed value is no longer held by the text.
+    SBTextSetAttribute(text, 0, 5, colorID, &colorRef);
+    assert(color.refcount > 0);
+    SBTextRemoveAttribute(text, 0, 5, colorID);
+    assert(color.refcount == 0);
+
+    // Values moved across paragraphs by an edit are not held once removed.
+    SBTextSetAttribute(text, 0, 1, alignmentID, &leftRef);
+    SBTextSetAttribute(text, 4, 1, alignmentID, &rightRef);
+    SBTextDeleteCodeUnits(text, 1, 1); // "AB\nC", merging the first two paragraphs
+    SBTextRemoveAttribute(text, 0, 4, alignmentID);
+    assert(left.refcount == 0 && right.refcount == 0);
+
+    // Releasing the text releases every value it holds.
+    SBTextSetAttribute(text, 0, 4, colorID, &colorRef);
+    SBTextSetAttribute(text, 0, 4, alignmentID, &leftRef);
+    SBTextRelease(text);
+    assert(color.refcount == 0 && left.refcount == 0);
+
+    SBTextConfigRelease(config);
+    SBAttributeRegistryRelease(registry);
 }
 
 void TextTests::testParagraphUserInfoLifecycle() {

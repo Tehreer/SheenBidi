@@ -20,40 +20,87 @@
 
 #include <stddef.h>
 
-#include <API/SBAllocator.h>
 #include <API/SBAssert.h>
 #include <API/SBAttributeInfo.h>
 #include <API/SBAttributeList.h>
 #include <API/SBAttributeRegistry.h>
-#include <Core/Object.h>
 
 #include "AttributeDictionary.h"
 
-/**
- * Determines whether an attribute item matches the specified filter criteria.
- *
- * Checks if the attribute's scope matches the target scope, unless the target scope is the
- * SBAttributeScopeAny filter value, in which case every scope matches. If a specific group
- * filter is provided (not SBAttributeGroupNone), also verifies that the attribute's group
- * matches. Both conditions must be satisfied for the item to be considered a match.
- */
-static SBBoolean CheckAttributeMatchesFilter(SBAttributeItem *item,
-    SBAttributeRegistryRef registry, SBAttributeScope filterScope, SBAttributeGroup filterGroup)
+/* Checks whether an item matches a filter; a `NULL` filter matches every item */
+static SBBoolean IsItemSelected(SBAttributeListRef attributeList, SBUInteger itemIndex,
+    const SBAttributeFilter *filter)
 {
-    const SBAttributeInfo *attributeInfo;
-    SBBoolean matchesFilter;
+    SBBoolean isSelected = SBTrue;
 
-    attributeInfo = SBAttributeRegistryGetInfoReference(registry, item->attributeID);
+    if (filter) {
+        const SBAttributeItem *attributeItem = SBAttributeListGetAt(attributeList, itemIndex);
+        SBAttributeID attributeID;
 
-    /* Match the scope first */
-    matchesFilter = (filterScope == SBAttributeScopeAny || attributeInfo->scope == filterScope);
+        attributeID = attributeItem->attributeID;
 
-    /* Match the group if a specific group filter is provided */
-    if (matchesFilter && filterGroup != SBAttributeGroupNone) {
-        matchesFilter = (attributeInfo->group == filterGroup);
+        if (filter->attributeID != SBAttributeIDNone) {
+            isSelected = (attributeID == filter->attributeID);
+        } else {
+            SBAttributeRegistryRef registry = attributeList->registry;
+            SBAttributeScope scope = filter->scope;
+            SBAttributeGroup group = filter->group;
+            const SBAttributeInfo *attributeInfo;
+
+            attributeInfo = SBAttributeRegistryGetInfoReference(registry, attributeID);
+            isSelected = (scope == SBAttributeScopeAny || attributeInfo->scope == scope)
+                && (group == SBAttributeGroupNone || attributeInfo->group == group);
+        }
     }
 
-    return matchesFilter;
+    return isSelected;
+}
+
+/* Returns the index of the first selected item at or after `itemIndex`, or the item count */
+static SBUInteger FindSelectedItem(SBAttributeListRef attributeList, SBUInteger itemIndex,
+    const SBAttributeFilter *filter)
+{
+    SBUInteger itemCount = SBAttributeListSize(attributeList);
+
+    while (itemIndex < itemCount && !IsItemSelected(attributeList, itemIndex, filter)) {
+        itemIndex += 1;
+    }
+
+    return itemIndex;
+}
+
+static void AppendItem(SBAttributeListRef attributeList, const SBAttributeItem *attributeItem)
+{
+    SBUInteger itemCount = SBAttributeListSize(attributeList);
+    const void *attributeValue;
+
+    attributeValue = SBAttributeItemGetValuePtr(attributeItem);
+
+    SBAttributeListInsertItem(attributeList, itemCount, attributeItem->attributeID, attributeValue);
+}
+
+static SBBoolean IsItemEqual(SBAttributeListRef attributeList, SBUInteger itemIndex,
+    SBAttributeListRef otherAttributeList, SBUInteger otherItemIndex)
+{
+    SBBoolean isEqual = SBFalse;
+    const SBAttributeItem *attributeItem = SBAttributeListGetAt(attributeList, itemIndex);
+    const SBAttributeItem *otherAttributeItem;
+
+    otherAttributeItem = SBAttributeListGetAt(otherAttributeList, otherItemIndex);
+
+    if (attributeItem->attributeID == otherAttributeItem->attributeID) {
+        SBAttributeRegistryRef registry = attributeList->registry;
+        const void *attributeValue;
+        const void *otherAttributeValue;
+
+        attributeValue = SBAttributeItemGetValuePtr(attributeItem);
+        otherAttributeValue = SBAttributeItemGetValuePtr(otherAttributeItem);
+
+        isEqual = SBAttributeRegistryIsEqualAttribute(registry, attributeValue,
+            otherAttributeValue);
+    }
+
+    return isEqual;
 }
 
 SB_INTERNAL void AttributeDictionaryInitialize(AttributeDictionaryRef dictionary,
@@ -63,12 +110,12 @@ SB_INTERNAL void AttributeDictionaryInitialize(AttributeDictionaryRef dictionary
 }
 
 SB_INTERNAL void AttributeDictionaryInitializeWithList(AttributeDictionaryRef dictionary,
-    SBAttributeListRef list)
+    SBAttributeListRef attributeList)
 {
     /* The list MUST be bound to a registry. */
-    SBAssert(list->registry != NULL);
+    SBAssert(attributeList->registry != NULL);
 
-    dictionary->_list = SBAttributeListRetain(list);
+    dictionary->_list = SBAttributeListRetain(attributeList);
 }
 
 SB_INTERNAL void AttributeDictionaryFinalize(AttributeDictionaryRef dictionary)
@@ -76,256 +123,117 @@ SB_INTERNAL void AttributeDictionaryFinalize(AttributeDictionaryRef dictionary)
     SBAttributeListRelease(dictionary->_list);
 }
 
-SB_INTERNAL AttributeDictionaryRef AttributeDictionaryCreate(SBAttributeRegistryRef registry)
-{
-    AttributeDictionaryRef dictionary;
-
-    dictionary = SBAllocatorAllocateBlock(NULL, sizeof(AttributeDictionary));
-
-    if (dictionary) {
-        AttributeDictionaryInitialize(dictionary, registry);
-    }
-
-    return dictionary;
-}
-
-SB_INTERNAL void AttributeDictionaryDestroy(AttributeDictionaryRef dictionary)
-{
-    AttributeDictionaryFinalize(dictionary);
-    SBAllocatorDeallocateBlock(NULL, dictionary);
-}
-
-SB_INTERNAL SBBoolean AttributeDictionaryIsEmpty(AttributeDictionaryRef dictionary)
-{
-    return (SBAttributeListSize(dictionary->_list) == 0);
-}
-
 SB_INTERNAL void AttributeDictionarySet(AttributeDictionaryRef dictionary,
-    AttributeDictionaryRef other)
+    const AttributeDictionary *otherDictionary)
 {
-    SBAttributeListRef otherList = other->_list;
-    SBUInteger itemCount = SBAttributeListSize(otherList);
-    SBUInteger itemIndex;
-
-    AttributeDictionaryClear(dictionary);
-
-    /* Copy each attribute item; the list retains a fresh reference to each value */
-    for (itemIndex = 0; itemIndex < itemCount; itemIndex++) {
-        const SBAttributeItem *source = SBAttributeListGetAt(otherList, itemIndex);
-        const void *value = SBAttributeItemGetValuePtr(source);
-
-        SBAttributeListInsertItem(dictionary->_list, itemIndex, source->attributeID, value);
-    }
+    AttributeDictionaryFilter(otherDictionary, NULL, dictionary);
 }
 
 SB_INTERNAL void AttributeDictionaryPut(AttributeDictionaryRef dictionary,
-    SBAttributeID attributeID, const void *attributeValue, SBBoolean *unchanged)
+    SBAttributeID attributeID, const void *attributeValue)
 {
-    SBAttributeListRef list = dictionary->_list;
-    SBBoolean itemFound;
+    SBAttributeListRef attributeList = dictionary->_list;
+    SBBoolean isFound;
     SBUInteger itemIndex;
 
-    /* Find the index where the item exists or should be inserted */
-    itemIndex = SBAttributeListBinarySearchIndex(list, attributeID, &itemFound);
+    itemIndex = SBAttributeListBinarySearchIndex(attributeList, attributeID, &isFound);
 
-    if (itemFound) {
-        if (unchanged) {
-            SBAttributeItem *item = SBAttributeListGetAt(list, itemIndex);
-            const void *previousValue = SBAttributeItemGetValuePtr(item);
-
-            *unchanged = SBAttributeRegistryIsEqualAttribute(list->registry,
-                previousValue, attributeValue);
-        }
-
-        /* Replace with the new value; the list retains it and releases the previous one */
-        SBAttributeListReplaceItemValue(list, itemIndex, attributeValue);
+    if (isFound) {
+        SBAttributeListReplaceItemValue(attributeList, itemIndex, attributeValue);
     } else {
-        /* Insert the new item at the correct position to maintain sorted order */
-        SBAttributeListInsertItem(list, itemIndex, attributeID, attributeValue);
-
-        if (unchanged) {
-            *unchanged = SBFalse;
-        }
+        SBAttributeListInsertItem(attributeList, itemIndex, attributeID, attributeValue);
     }
 }
 
 SB_INTERNAL void AttributeDictionaryMerge(AttributeDictionaryRef dictionary,
-    AttributeDictionaryRef other, SBBoolean *unchanged)
+    const AttributeDictionary *otherDictionary)
 {
-    SBUInteger itemCount = SBAttributeListSize(other->_list);
+    SBAttributeListRef otherAttributeList = otherDictionary->_list;
+    SBUInteger itemCount;
     SBUInteger itemIndex;
-    SBBoolean remainedUnchanged;
-    SBBoolean *noImpact;
 
-    if (unchanged) {
-        *unchanged = SBTrue;
-        noImpact = &remainedUnchanged;
-    } else {
-        noImpact = NULL;
-    }
+    itemCount = SBAttributeListSize(otherAttributeList);
 
     for (itemIndex = 0; itemIndex < itemCount; itemIndex++) {
-        SBAttributeItem *currentItem = SBAttributeListGetAt(other->_list, itemIndex);
+        const SBAttributeItem *attributeItem = SBAttributeListGetAt(otherAttributeList, itemIndex);
+        const void *attributeValue;
 
-        AttributeDictionaryPut(dictionary, currentItem->attributeID,
-            SBAttributeItemGetValuePtr(currentItem), noImpact);
+        attributeValue = SBAttributeItemGetValuePtr(attributeItem);
 
-        if (noImpact && !remainedUnchanged) {
-            *unchanged = SBFalse;
-        }
+        AttributeDictionaryPut(dictionary, attributeItem->attributeID, attributeValue);
     }
 }
 
-SB_INTERNAL void AttributeDictionaryFilter(AttributeDictionaryRef dictionary,
-    SBAttributeScope targetScope, SBAttributeGroup targetGroup, AttributeDictionaryRef result)
+SB_INTERNAL void AttributeDictionaryFilter(const AttributeDictionary *dictionary,
+    const SBAttributeFilter *filter, AttributeDictionaryRef filteredDictionary)
 {
-    SBAttributeListRef list = dictionary->_list;
-    SBAttributeRegistryRef registry = list->registry;
-    SBUInteger itemCount = SBAttributeListSize(list);
+    SBAttributeListRef attributeList = dictionary->_list;
+    SBUInteger itemCount;
     SBUInteger itemIndex;
 
-    /* Clear the result dictionary before populating it */
-    AttributeDictionaryClear(result);
+    SBAttributeListClear(filteredDictionary->_list);
 
-    /* Iterate through all items in the dictionary */
-    for (itemIndex = 0; itemIndex < itemCount; itemIndex++) {
-        SBAttributeItem *currentItem = SBAttributeListGetAt(list, itemIndex);
-        SBBoolean matched;
+    itemCount = SBAttributeListSize(attributeList);
+    itemIndex = FindSelectedItem(attributeList, 0, filter);
 
-        /* Check if the item matches the filter criteria */
-        matched = CheckAttributeMatchesFilter(currentItem, registry, targetScope, targetGroup);
+    while (itemIndex < itemCount) {
+        const SBAttributeItem *attributeItem = SBAttributeListGetAt(attributeList, itemIndex);
 
-        if (matched) {
-            SBUInteger index =  SBAttributeListSize(result->_list);
-            const void *value = SBAttributeItemGetValuePtr(currentItem);
+        AppendItem(filteredDictionary->_list, attributeItem);
 
-            /* Append matching item to the result dictionary */
-            SBAttributeListInsertItem(result->_list, index, currentItem->attributeID, value);
-        }
+        itemIndex = FindSelectedItem(attributeList, itemIndex + 1, filter);
     }
 }
 
-SB_INTERNAL const void *AttributeDictionaryFindValue(
-    AttributeDictionaryRef dictionary, SBAttributeID attributeID)
+SB_INTERNAL const void *AttributeDictionaryFindValue(const AttributeDictionary *dictionary,
+    SBAttributeID attributeID)
 {
-    const void *value = NULL;
+    return SBAttributeListGetValue(dictionary->_list, attributeID);
+}
+
+SB_INTERNAL SBBoolean AttributeDictionaryMatchAll(const AttributeDictionary *dictionary,
+    const SBAttributeFilter *filter, const AttributeDictionary *otherDictionary)
+{
+    SBAttributeListRef attributeList = dictionary->_list;
+    SBAttributeListRef otherAttributeList = otherDictionary->_list;
+    SBUInteger itemCount;
+    SBUInteger otherItemCount;
     SBUInteger itemIndex;
-    SBBoolean itemFound;
+    SBUInteger otherItemIndex;
+    SBBoolean isMatching;
 
-    itemIndex = SBAttributeListBinarySearchIndex(dictionary->_list, attributeID, &itemFound);
+    itemCount = SBAttributeListSize(attributeList);
+    otherItemCount = SBAttributeListSize(otherAttributeList);
 
-    if (itemFound) {
-        SBAttributeItem *item = SBAttributeListGetAt(dictionary->_list, itemIndex);
-        value = SBAttributeItemGetValuePtr(item);
+    itemIndex = FindSelectedItem(attributeList, 0, filter);
+    otherItemIndex = FindSelectedItem(otherAttributeList, 0, filter);
+
+    while (itemIndex < itemCount && otherItemIndex < otherItemCount) {
+        if (!IsItemEqual(attributeList, itemIndex, otherAttributeList, otherItemIndex)) {
+            break;
+        }
+
+        itemIndex = FindSelectedItem(attributeList, itemIndex + 1, filter);
+        otherItemIndex = FindSelectedItem(otherAttributeList, otherItemIndex + 1, filter);
     }
 
-    return value;
-}
+    /* The dictionaries match only if they run out of selected items together */
+    isMatching = (itemIndex == itemCount && otherItemIndex == otherItemCount);
 
-SB_INTERNAL SBBoolean AttributeDictionaryMatchAny(AttributeDictionaryRef dictionary,
-    SBAttributeScope targetScope, SBAttributeGroup targetGroup)
-{
-    SBAttributeListRef list = dictionary->_list;
-    SBAttributeRegistryRef registry = list->registry;
-    SBUInteger itemCount = SBAttributeListSize(list);
-    SBUInteger itemIndex;
-
-    /* Iterate through all items */
-    for (itemIndex = 0; itemIndex < itemCount; itemIndex++) {
-        SBAttributeItem *currentItem = SBAttributeListGetAt(list, itemIndex);
-
-        /* Return true if there is a match */
-        if (CheckAttributeMatchesFilter(currentItem, registry, targetScope, targetGroup)) {
-            return SBTrue;
-        }
-    }
-
-    return SBFalse;
-}
-
-SB_INTERNAL SBBoolean AttributeDictionaryMatchAll(AttributeDictionaryRef dictionary,
-    SBAttributeScope targetScope, SBAttributeGroup targetGroup, AttributeDictionaryRef other)
-{
-    SBAttributeListRef list = dictionary->_list;
-    SBAttributeRegistryRef registry = list->registry;
-    SBUInteger dictCount = SBAttributeListSize(list);
-    SBUInteger otherCount = SBAttributeListSize(other->_list);
-    SBUInteger dictIndex;
-    SBUInteger otherIndex;
-
-    dictIndex = 0;
-    otherIndex = 0;
-
-    /* Compare filtered elements from both dictionaries */
-    while (dictIndex < dictCount && otherIndex < otherCount) {
-        SBAttributeItem *dictItem;
-        SBAttributeItem *otherItem;
-
-        dictItem = SBAttributeListGetAt(list, dictIndex);
-        otherItem = SBAttributeListGetAt(other->_list, otherIndex);
-
-        /* Skip non-matching items in the primary dictionary */
-        if (!CheckAttributeMatchesFilter(dictItem, registry, targetScope, targetGroup)) {
-            dictIndex += 1;
-            continue;
-        }
-
-        /* Skip non-matching items in the other dictionary */
-        if (!CheckAttributeMatchesFilter(otherItem, registry, targetScope, targetGroup)) {
-            otherIndex += 1;
-            continue;
-        }
-
-        /* Both items match the filter; verify they have the same ID and equal values */
-        if (dictItem->attributeID != otherItem->attributeID ||
-            !SBAttributeRegistryIsEqualAttribute(registry,
-                SBAttributeItemGetValuePtr(dictItem), SBAttributeItemGetValuePtr(otherItem))) {
-            return SBFalse;
-        }
-
-        dictIndex += 1;
-        otherIndex += 1;
-    }
-
-    /* Verify primary dictionary has no remaining filtered elements */
-    while (dictIndex < dictCount) {
-        SBAttributeItem *currentItem = SBAttributeListGetAt(dictionary->_list, dictIndex);
-
-        if (CheckAttributeMatchesFilter(currentItem, registry, targetScope, targetGroup)) {
-            return SBFalse;
-        }
-
-        dictIndex += 1;
-    }
-
-    /* Verify other dictionary has no remaining filtered elements */
-    while (otherIndex < otherCount) {
-        SBAttributeItem *currentItem = SBAttributeListGetAt(other->_list, otherIndex);
-
-        if (CheckAttributeMatchesFilter(currentItem, registry, targetScope, targetGroup)) {
-            return SBFalse;
-        }
-
-        otherIndex += 1;
-    }
-
-    return SBTrue;
+    return isMatching;
 }
 
 SB_INTERNAL void AttributeDictionaryRemove(AttributeDictionaryRef dictionary,
-    SBAttributeID attributeID, SBBoolean *unchanged)
+    SBAttributeID attributeID)
 {
+    SBAttributeListRef attributeList = dictionary->_list;
+    SBBoolean isFound;
     SBUInteger itemIndex;
-    SBBoolean itemFound;
 
-    itemIndex = SBAttributeListBinarySearchIndex(dictionary->_list, attributeID, &itemFound);
+    itemIndex = SBAttributeListBinarySearchIndex(attributeList, attributeID, &isFound);
 
-    if (itemFound) {
-        SBAttributeListRemoveItem(dictionary->_list, itemIndex);
-    }
-
-    if (unchanged) {
-        *unchanged = !itemFound;
+    if (isFound) {
+        SBAttributeListRemoveItem(attributeList, itemIndex);
     }
 }
 

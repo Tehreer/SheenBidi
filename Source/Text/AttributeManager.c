@@ -20,6 +20,7 @@
 
 #include <stddef.h>
 
+#include <API/SBAssert.h>
 #include <API/SBAttributeRegistry.h>
 #include <Core/List.h>
 #include <Text/AttributeDictionary.h>
@@ -27,953 +28,560 @@
 
 #include "AttributeManager.h"
 
-/* =========================================================================
- * Attribute Dictionary Cache Implementation
- * ========================================================================= */
+#define GetEntry(manager, entryIndex)   ListGetRef(&(manager)->_entries, entryIndex)
 
-/**
- * Initializes an attribute dictionary cache.
- *
- * The cache stores reusable attribute dictionaries to reduce memory allocations
- * when attributes are frequently added and removed.
- */
-static void InitializeAttributeDictionaryCache(AttributeDictionaryCacheRef cache)
+static void InsertEntry(AttributeManagerRef manager, SBUInteger entryIndex, SBUInteger stringIndex,
+    const AttributeDictionary *attributes)
 {
-    ListInitialize(&cache->_attributeDicts, sizeof(AttributeDictionaryRef));
-}
+    AttributeEntry attributeEntry;
 
-/**
- * Finalizes an attribute dictionary cache and destroys all cached dictionaries.
- */
-static void FinalizeAttributeDictionaryCache(AttributeDictionaryCacheRef cache)
-{
-    SBUInteger dictCount = cache->_attributeDicts.count;
-    SBUInteger dictIndex;
+    attributeEntry.index = stringIndex;
+    AttributeDictionaryInitialize(&attributeEntry.attributes, manager->_registry);
 
-    /* Destroy all cached attribute dictionaries */
-    for (dictIndex = 0; dictIndex < dictCount; dictIndex++) {
-        AttributeDictionaryRef dictionary = ListGetVal(&cache->_attributeDicts, dictIndex);
-        AttributeDictionaryDestroy(dictionary);
+    if (attributes) {
+        AttributeDictionarySet(&attributeEntry.attributes, attributes);
     }
 
-    /* Finalize the cache list */
-    ListFinalize(&cache->_attributeDicts);
+    ListInsert(&manager->_entries, entryIndex, &attributeEntry);
 }
 
-/**
- * Retrieves a cached attribute dictionary or creates a new one if the cache is empty.
- */
-static AttributeDictionaryRef AcquireAttributeDictionaryFromCache(AttributeDictionaryCacheRef cache,
-    SBAttributeRegistryRef registry)
+static void RemoveEntries(AttributeManagerRef manager, SBUInteger startIndex, SBUInteger entryCount)
 {
-    AttributeDictionaryRef dictionary = NULL;
-    SBUInteger dictCount = cache->_attributeDicts.count;
+    SBUInteger endIndex = startIndex + entryCount;
+    SBUInteger entryIndex;
 
-    if (dictCount == 0) {
-        /* Create a new dictionary if the cache is empty */
-        dictionary = AttributeDictionaryCreate(registry);
-    } else {
-        /* Reuse the last cached dictionary */
-        dictionary = ListGetVal(&cache->_attributeDicts, dictCount - 1);
-        ListRemoveAt(&cache->_attributeDicts, dictCount - 1);
+    for (entryIndex = startIndex; entryIndex < endIndex; entryIndex++) {
+        AttributeEntry *attributeEntry = GetEntry(manager, entryIndex);
+
+        AttributeDictionaryFinalize(&attributeEntry->attributes);
     }
 
-    return dictionary;
+    ListRemoveRange(&manager->_entries, startIndex, entryCount);
 }
 
-/**
- * Caches an attribute dictionary for later reuse. The dictionary is cleared before caching.
- */
-static void StoreAttributeDictionaryInCache(AttributeDictionaryCacheRef cache,
-    AttributeDictionaryRef dictionary, SBAttributeRegistryRef registry)
+static SBUInteger GetEntryEnd(AttributeManagerRef manager, SBUInteger entryIndex)
 {
-    AttributeDictionaryClear(dictionary);
-    ListAdd(&cache->_attributeDicts, &dictionary);
+    SBUInteger nextEntryIndex = entryIndex + 1;
+    SBUInteger entryEnd = manager->_stringLength;
+
+    if (nextEntryIndex < manager->_entries.count) {
+        entryEnd = GetEntry(manager, nextEntryIndex)->index;
+    }
+
+    return entryEnd;
+}
+
+/* Returns the last entry starting at or before the string index; the first one starts at zero */
+static SBUInteger FindEntryIndex(AttributeManagerRef manager, SBUInteger stringIndex)
+{
+    SBUInteger lowIndex = 1;
+    SBUInteger highIndex = manager->_entries.count;
+
+    while (lowIndex < highIndex) {
+        SBUInteger midIndex = lowIndex + (highIndex - lowIndex) / 2;
+
+        if (GetEntry(manager, midIndex)->index <= stringIndex) {
+            lowIndex = midIndex + 1;
+        } else {
+            highIndex = midIndex;
+        }
+    }
+
+    return lowIndex - 1;
+}
+
+/* Moves the entries from a list index by the change in length of an edit before them */
+static void ShiftEntries(AttributeManagerRef manager, SBUInteger entryIndex, SBUInteger oldLength,
+    SBUInteger newLength)
+{
+    SBUInteger entryCount = manager->_entries.count;
+
+    for (; entryIndex < entryCount; entryIndex++) {
+        AttributeEntry *attributeEntry = GetEntry(manager, entryIndex);
+
+        attributeEntry->index = attributeEntry->index - oldLength + newLength;
+    }
+}
+
+/* Makes an entry start at the string index, returning its list index */
+static SBUInteger SplitEntry(AttributeManagerRef manager, SBUInteger stringIndex)
+{
+    SBUInteger entryIndex = manager->_entries.count;
+
+    if (stringIndex < manager->_stringLength) {
+        AttributeEntry *attributeEntry;
+
+        entryIndex = FindEntryIndex(manager, stringIndex);
+        attributeEntry = GetEntry(manager, entryIndex);
+
+        if (attributeEntry->index != stringIndex) {
+            entryIndex += 1;
+            InsertEntry(manager, entryIndex, stringIndex, &attributeEntry->attributes);
+        }
+    }
+
+    return entryIndex;
+}
+
+/* Joins the neighboring entries with equal attributes that meet within [startIndex, endIndex] */
+static void JoinEqualEntries(AttributeManagerRef manager, SBUInteger startIndex,
+    SBUInteger endIndex)
+{
+    SBUInteger entryIndex = manager->_entries.count - 1;
+
+    if (endIndex < manager->_stringLength) {
+        entryIndex = FindEntryIndex(manager, endIndex);
+    }
+
+    while (entryIndex > 0) {
+        AttributeEntry *attributeEntry = GetEntry(manager, entryIndex);
+        AttributeEntry *previousEntry;
+        const AttributeDictionary *attributes;
+        const AttributeDictionary *previousAttributes;
+
+        if (attributeEntry->index < startIndex) {
+            break;
+        }
+
+        previousEntry = GetEntry(manager, entryIndex - 1);
+        attributes = &attributeEntry->attributes;
+        previousAttributes = &previousEntry->attributes;
+
+        if (AttributeDictionaryMatchAll(attributes, NULL, previousAttributes)) {
+            RemoveEntries(manager, entryIndex, 1);
+        }
+
+        entryIndex -= 1;
+    }
+}
+
+/* Replaces the paragraph attributes over a range, keeping the character attributes */
+static void ReplaceParagraphAttributesOverRange(AttributeManagerRef manager, SBUInteger startIndex,
+    SBUInteger endIndex, const AttributeDictionary *paragraphAttributes)
+{
+    SBAttributeFilter characterFilter;
+    AttributeDictionary entryAttributes;
+    SBUInteger startEntryIndex;
+    SBUInteger endEntryIndex;
+    SBUInteger entryIndex;
+
+    characterFilter.attributeID = SBAttributeIDNone;
+    characterFilter.group = SBAttributeGroupNone;
+    characterFilter.scope = SBAttributeScopeCharacter;
+
+    AttributeDictionaryInitialize(&entryAttributes, manager->_registry);
+
+    startEntryIndex = SplitEntry(manager, startIndex);
+    endEntryIndex = SplitEntry(manager, endIndex);
+
+    for (entryIndex = startEntryIndex; entryIndex < endEntryIndex; entryIndex++) {
+        AttributeEntry *attributeEntry = GetEntry(manager, entryIndex);
+
+        AttributeDictionaryFilter(&attributeEntry->attributes, &characterFilter, &entryAttributes);
+        AttributeDictionaryMerge(&entryAttributes, paragraphAttributes);
+        AttributeDictionarySet(&attributeEntry->attributes, &entryAttributes);
+    }
+
+    AttributeDictionaryFinalize(&entryAttributes);
+    JoinEqualEntries(manager, startIndex, endIndex);
+}
+
+static TextParagraphRef GetParagraph(AttributeManagerRef manager, SBUInteger stringIndex)
+{
+    TextAnalysisRef analysis = manager->analysis;
+    SBUInteger paragraphIndex;
+
+    paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, stringIndex);
+
+    return ListGetRef(&analysis->paragraphs, paragraphIndex);
+}
+
+/*
+ * Gives the code units of a paragraph from a merge point on the paragraph attributes of its first
+ * code unit, so that the paragraph before the merge point wins.
+ */
+static void ApplyFirstParagraphAttributes(AttributeManagerRef manager, SBUInteger mergePoint,
+    const SBAttributeFilter *paragraphFilter)
+{
+    TextParagraphRef paragraph = GetParagraph(manager, mergePoint);
+    SBUInteger paragraphEnd = paragraph->index + paragraph->length;
+    AttributeEntry *firstEntry;
+    AttributeDictionary paragraphAttributes;
+
+    AttributeDictionaryInitialize(&paragraphAttributes, manager->_registry);
+
+    firstEntry = AttributeManagerFindEntry(manager, paragraph->index, NULL, NULL);
+    AttributeDictionaryFilter(&firstEntry->attributes, paragraphFilter, &paragraphAttributes);
+    ReplaceParagraphAttributesOverRange(manager, mergePoint, paragraphEnd, &paragraphAttributes);
+
+    AttributeDictionaryFinalize(&paragraphAttributes);
+}
+
+static SBBoolean IsParagraphStart(AttributeManagerRef manager, SBUInteger stringIndex)
+{
+    SBBoolean isParagraphStart = SBTrue;
+
+    if (stringIndex > 0) {
+        TextParagraphRef paragraph = GetParagraph(manager, stringIndex - 1);
+
+        isParagraphStart = (paragraph->index + paragraph->length == stringIndex);
+    }
+
+    return isParagraphStart;
+}
+
+/* Unifies the paragraph attributes around a merge point if an edit joined paragraphs there */
+static void UnifyParagraphAttributes(AttributeManagerRef manager, SBUInteger mergePoint)
+{
+    if (!IsParagraphStart(manager, mergePoint)) {
+        SBAttributeFilter filter;
+        AttributeEntry *precedingEntry;
+        AttributeEntry *followingEntry;
+
+        filter.attributeID = SBAttributeIDNone;
+        filter.group = SBAttributeGroupNone;
+        filter.scope = SBAttributeScopeParagraph;
+
+        precedingEntry = AttributeManagerFindEntry(manager, mergePoint - 1, NULL, NULL);
+        followingEntry = AttributeManagerFindEntry(manager, mergePoint, NULL, NULL);
+
+        if (precedingEntry != followingEntry) {
+            const AttributeDictionary *precedingAttributes = &precedingEntry->attributes;
+            const AttributeDictionary *followingAttributes = &followingEntry->attributes;
+            SBBoolean isMatching = AttributeDictionaryMatchAll(precedingAttributes, &filter,
+                followingAttributes);
+
+            if (!isMatching) {
+                ApplyFirstParagraphAttributes(manager, mergePoint, &filter);
+            }
+        }
+    }
+}
+
+/*
+ * Paragraphs can be joined at either end of an edit, or a few code units after it when a separator
+ * of malformed text decodes differently. Code units of different paragraph attributes are always
+ * in different entries, so only the entry boundaries need a check.
+ */
+static void UnifyParagraphAttributesAroundEdit(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length)
+{
+    const SBUInteger maxCodepointLength = 4;
+    SBUInteger stringLength = manager->_stringLength;
+    SBUInteger windowEnd = index + length + maxCodepointLength;
+    SBUInteger mergePoint = index;
+
+    while (mergePoint <= windowEnd && mergePoint < stringLength) {
+        SBUInteger entryEnd;
+
+        UnifyParagraphAttributes(manager, mergePoint);
+        AttributeManagerFindEntry(manager, mergePoint, NULL, &entryEnd);
+
+        mergePoint = entryEnd;
+    }
+}
+
+static void PutAttributeOverRange(AttributeManagerRef manager, SBUInteger startIndex,
+    SBUInteger endIndex, SBAttributeID attributeID, const void *attributeValue)
+{
+    SBUInteger startEntryIndex = SplitEntry(manager, startIndex);
+    SBUInteger endEntryIndex = SplitEntry(manager, endIndex);
+    SBUInteger entryIndex;
+
+    for (entryIndex = startEntryIndex; entryIndex < endEntryIndex; entryIndex++) {
+        AttributeEntry *attributeEntry = GetEntry(manager, entryIndex);
+
+        AttributeDictionaryPut(&attributeEntry->attributes, attributeID, attributeValue);
+    }
+
+    JoinEqualEntries(manager, startIndex, endIndex);
+}
+
+/* Widens a range to the paragraphs it covers */
+static void ExpandToParagraphs(AttributeManagerRef manager, SBUInteger *startIndex,
+    SBUInteger *endIndex)
+{
+    TextParagraphRef firstParagraph = GetParagraph(manager, *startIndex);
+    TextParagraphRef lastParagraph = GetParagraph(manager, *endIndex - 1);
+
+    *startIndex = firstParagraph->index;
+    *endIndex = lastParagraph->index + lastParagraph->length;
+}
+
+static const SBAttributeInfo *GetAttributeInfo(AttributeManagerRef manager,
+    SBAttributeID attributeID)
+{
+    const SBAttributeInfo *attributeInfo = NULL;
+
+    if (manager->_registry) {
+        attributeInfo = SBAttributeRegistryGetInfoReference(manager->_registry, attributeID);
+    }
+
+    return attributeInfo;
+}
+
+static void RemoveAttributeOverRange(AttributeManagerRef manager, SBUInteger startIndex,
+    SBUInteger endIndex, SBAttributeID attributeID)
+{
+    SBUInteger startEntryIndex = SplitEntry(manager, startIndex);
+    SBUInteger endEntryIndex = SplitEntry(manager, endIndex);
+    SBUInteger entryIndex;
+
+    for (entryIndex = startEntryIndex; entryIndex < endEntryIndex; entryIndex++) {
+        AttributeEntry *attributeEntry = GetEntry(manager, entryIndex);
+
+        AttributeDictionaryRemove(&attributeEntry->attributes, attributeID);
+    }
+
+    JoinEqualEntries(manager, startIndex, endIndex);
+}
+
+/* Narrows a range to the paragraphs it covers whole, which may leave it empty */
+static void ShrinkToParagraphs(AttributeManagerRef manager, SBUInteger *startIndex,
+    SBUInteger *endIndex)
+{
+    TextParagraphRef firstParagraph = GetParagraph(manager, *startIndex);
+    TextParagraphRef lastParagraph = GetParagraph(manager, *endIndex - 1);
+
+    if (firstParagraph->index < *startIndex) {
+        *startIndex = firstParagraph->index + firstParagraph->length;
+    }
+    if (lastParagraph->index + lastParagraph->length > *endIndex) {
+        *endIndex = lastParagraph->index;
+    }
+}
+
+/*
+ * Moves `runStart` to the end of the run over which the attributes matching a filter stay the
+ * same, stopping at `rangeEnd`, and returns the entry at the start of the run.
+ */
+static AttributeEntry *MoveToRunEnd(AttributeManagerRef manager, SBUInteger *runStart,
+    SBUInteger rangeEnd, const SBAttributeFilter *filter)
+{
+    SBUInteger entryIndex;
+    AttributeEntry *firstEntry;
+    const AttributeDictionary *runAttributes;
+
+    firstEntry = AttributeManagerFindEntry(manager, *runStart, &entryIndex, runStart);
+    runAttributes = &firstEntry->attributes;
+
+    while (*runStart < rangeEnd) {
+        AttributeEntry *nextEntry;
+
+        entryIndex += 1;
+        nextEntry = GetEntry(manager, entryIndex);
+
+        if (!AttributeDictionaryMatchAll(runAttributes, filter, &nextEntry->attributes)) {
+            break;
+        }
+
+        *runStart = GetEntryEnd(manager, entryIndex);
+    }
+
+    if (*runStart > rangeEnd) {
+        *runStart = rangeEnd;
+    }
+
+    return firstEntry;
 }
 
 /* =========================================================================
  * Attribute Manager Implementation
  * ========================================================================= */
 
-/**
- * Operation types for attribute modifications.
- */
-enum {
-    AttributeOperationApply = 1,    /**< Apply/merge new attributes. */
-    AttributeOperationRemove = 2    /**< Remove specific attribute. */
-};
-typedef SBUInt8 AttributeOperationType;
-
-/**
- * Determines which side of the split receives the modified attributes.
- */
-enum {
-    SplitUpdateTargetRight = 0,     /**< Right segment gets modified attributes. */
-    SplitUpdateTargetLeft = 1       /**< Left segment gets modified attributes. */
-};
-typedef SBUInt8 SplitUpdateTarget;
-
-/**
- * Parameters for attribute operations.
- *
- * Uses a union to store operation-specific parameters without memory overhead.
- */
-typedef union _AttributeOperationParams {
-    struct {
-        AttributeDictionaryRef attributes;  /**< Attributes to merge in. */
-    } apply;
-    struct {
-        SBAttributeID attributeID;          /**< Attribute ID to remove. */
-    } remove;
-} AttributeOperationParams;
-
-/**
- * Expands the range start to include the beginning of the first paragraph.
- */
-static void ExpandRangeToIncludeFirstParagraph(AttributeManagerRef manager, SBUInteger *rangeStart)
-{
-    TextAnalysisRef analysis = manager->analysis;
-    SBUInteger paragraphIndex;
-    TextParagraphRef paragraph;
-
-    paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, *rangeStart);
-    paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
-
-    /* Expand to paragraph start */
-    *rangeStart = paragraph->index;
-}
-
-/**
- * Expands the range end to include the end of the last paragraph.
- */
-static void ExpandRangeToIncludeLastParagraph(AttributeManagerRef manager, SBUInteger *rangeEnd)
-{
-    TextAnalysisRef analysis = manager->analysis;
-    SBUInteger paragraphIndex;
-    TextParagraphRef paragraph;
-
-    paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, *rangeEnd - 1);
-    paragraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
-
-    /* Expand to paragraph end */
-    *rangeEnd = paragraph->index + paragraph->length;
-}
-
-/**
- * Expands both range boundaries to fully include any partially covered paragraphs.
- */
-static void ExpandRangeToIncludeBoundaryParagraphs(AttributeManagerRef manager,
-    SBUInteger *rangeStart, SBUInteger *rangeEnd)
-{
-    ExpandRangeToIncludeFirstParagraph(manager, rangeStart);
-    ExpandRangeToIncludeLastParagraph(manager, rangeEnd);
-}
-
-/**
- * Shrinks the range start to exclude the first paragraph if it's not fully covered.
- */
-static void ShrinkRangeToExcludeFirstParagraph(AttributeManagerRef manager,
-    SBUInteger *rangeStart, SBUInteger rangeEnd)
-{
-    TextAnalysisRef analysis = manager->analysis;
-    SBUInteger paragraphIndex;
-    TextParagraphRef textParagraph;
-    SBUInteger paragraphStart;
-    SBUInteger paragraphEnd;
-
-    paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, *rangeStart);
-    textParagraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
-
-    paragraphStart = textParagraph->index;
-    paragraphEnd = paragraphStart + textParagraph->length;
-
-    /* Exclude the paragraph if not fully covered */
-    if (*rangeStart > paragraphStart) {
-        *rangeStart = paragraphEnd;
-
-        /* Clamp to rangeEnd */
-        if (*rangeStart > rangeEnd) {
-            *rangeStart = rangeEnd;
-        }
-    }
-}
-
-/**
- * Shrinks the range end to exclude the last paragraph if it's not fully covered.
- */
-static void ShrinkRangeToExcludeLastParagraph(AttributeManagerRef manager,
-    SBUInteger rangeStart, SBUInteger *rangeEnd)
-{
-    TextAnalysisRef analysis = manager->analysis;
-    SBUInteger paragraphIndex;
-    TextParagraphRef textParagraph;
-    SBUInteger paragraphStart;
-    SBUInteger paragraphEnd;
-
-    paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, *rangeEnd - 1);
-    textParagraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
-
-    paragraphStart = textParagraph->index;
-    paragraphEnd = paragraphStart + textParagraph->length;
-
-    /* Exclude paragraph if not fully covered */
-    if (paragraphEnd < *rangeEnd) {
-        *rangeEnd = paragraphStart;
-
-        /* Clamp to rangeStart */
-        if (*rangeEnd < rangeStart) {
-            *rangeEnd = rangeStart;
-        }
-    }
-}
-
-/**
- * Shrinks a range to exclude boundary paragraphs that are not fully covered.
- */
-static void ShrinkRangeToExcludeBoundaryParagraphs(AttributeManagerRef manager,
-    SBUInteger *rangeStart, SBUInteger *rangeEnd)
-{
-    ShrinkRangeToExcludeFirstParagraph(manager, rangeStart, *rangeEnd);
-
-    if (*rangeEnd > *rangeStart) {
-        ShrinkRangeToExcludeLastParagraph(manager, *rangeStart, rangeEnd);
-    }
-}
-
-/**
- * Calculates the end index (exclusive) of an attribute entry.
- *
- * For all entries except the last, the end is the start of the next entry.
- * For the last entry, the end is the total code unit count.
- */
-static SBUInteger GetAttributeEntryEndIndex(AttributeManagerRef manager, SBUInteger entryIndex)
-{
-    if (entryIndex < manager->_entries.count - 1) {
-        const AttributeEntry *nextEntry = ListGetRef(&manager->_entries, entryIndex + 1);
-        return nextEntry->index;
-    }
-
-    return manager->_stringLength;
-}
-
-/**
- * Shifts all entry indices starting from a given position by a delta amount.
- */
-static void ShiftAttributeEntryRanges(AttributeManagerRef manager,
-    SBUInteger entryIndex, SBInteger indexDelta) {
-    while (entryIndex < manager->_entries.count) {
-        AttributeEntry *currentEntry = ListGetRef(&manager->_entries, entryIndex);
-        currentEntry->index += indexDelta;
-        entryIndex += 1;
-    }
-}
-
-/**
- * Applies an attribute operation to a dictionary.
- */
-static void ApplyOperationToAttributes(AttributeDictionaryRef attributes,
-    AttributeOperationType operation, AttributeOperationParams params, SBBoolean *unchanged)
-{
-    switch (operation) {
-    case AttributeOperationApply:
-        AttributeDictionaryMerge(attributes, params.apply.attributes, unchanged);
-        break;
-    case AttributeOperationRemove:
-        AttributeDictionaryRemove(attributes, params.remove.attributeID, unchanged);
-        break;
-    }
-}
-
-/**
- * Splits an attribute entry at specified index and applies operation to one side.
- */
-static SBBoolean SplitAttributesEntry(AttributeManagerRef manager,
-    SBUInteger entryIndex, SBUInteger splitIndex, AttributeOperationType operation,
-    AttributeOperationParams params, SplitUpdateTarget updateTarget)
-{
-    SBAttributeRegistryRef registry = manager->_registry;
-    AttributeEntry firstEntry;
-    SBUInteger entryEnd;
-
-    firstEntry = ListGetVal(&manager->_entries, entryIndex);
-    entryEnd = GetAttributeEntryEndIndex(manager, entryIndex);
-
-    /* Only split if split index is strictly between entry boundaries */
-    if (splitIndex > firstEntry.index && splitIndex < entryEnd) {
-        SBBoolean unchanged = SBTrue;
-        AttributeDictionaryRef modifiedAttributes;
-
-        /* Create working copy of attributes for modification */
-        modifiedAttributes = AcquireAttributeDictionaryFromCache(&manager->_cache, registry);
-        AttributeDictionarySet(modifiedAttributes, firstEntry.attributes);
-
-        /* Apply operation to determine if changes would occur */
-        ApplyOperationToAttributes(modifiedAttributes, operation, params, &unchanged);
-
-        if (unchanged) {
-            /* Operation produces no change - no split needed, cache the copy */
-            StoreAttributeDictionaryInCache(&manager->_cache, modifiedAttributes, registry);
-        } else {
-            AttributeEntry newEntry;
-            newEntry.index = splitIndex;
-
-            if (updateTarget == SplitUpdateTargetRight) {
-                /* Right side gets modified attributes, left side keeps original */
-                newEntry.attributes = modifiedAttributes;
-            } else {
-                AttributeEntry *original = ListGetRef(&manager->_entries, entryIndex);
-
-                /* Left side gets modified attributes, right side keeps original */
-                newEntry.attributes = original->attributes;
-                original->attributes = modifiedAttributes;
-            }
-
-            ListInsert(&manager->_entries, entryIndex + 1, &newEntry);
-
-            return SBTrue;
-        }
-    }
-
-    return SBFalse;
-}
-
-/**
- * Core implementation for applying attribute operations over a code unit range.
- *
- * Handles three cases:
- * 1. Operation covers entire entry - apply directly
- * 2. Operation is entirely within one entry - split into 3 entries
- * 3. Operation spans multiple entries - split at boundaries and apply to all
- */
-static void ApplyOperationOverRange(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger length,
-    AttributeOperationType operation, AttributeOperationParams params)
-{
-    SBAttributeRegistryRef registry = manager->_registry;
-    SBUInteger rangeStart = index;
-    SBUInteger rangeEnd = index + length;
-    SBUInteger entryIndex;
-    AttributeEntry *entry;
-    SBUInteger entryEnd;
-
-    /* Locate the entry containing the range start */
-    entry = AttributeManagerFindEntry(manager, rangeStart, &entryIndex, &entryEnd);
-
-    if (rangeStart == entry->index && rangeEnd == entryEnd) {
-        /* CASE 1: Operation covers entire entry exactly */
-        ApplyOperationToAttributes(entry->attributes, operation, params, NULL);
-    } else if (rangeStart > entry->index && rangeEnd < entryEnd) {
-        /* CASE 2: Operation is entirely within one entry - split into 3 */
-        AttributeDictionaryRef modifiedAttributes;
-        SBBoolean unchanged;
-
-        modifiedAttributes = AcquireAttributeDictionaryFromCache(&manager->_cache, registry);
-        AttributeDictionarySet(modifiedAttributes, entry->attributes);
-        ApplyOperationToAttributes(modifiedAttributes, operation, params, &unchanged);
-
-        if (unchanged) {
-            /* No changes needed - don't split */
-            StoreAttributeDictionaryInCache(&manager->_cache, modifiedAttributes, registry);
-        } else {
-            AttributeDictionaryRef cloneAttributes;
-
-            cloneAttributes = AcquireAttributeDictionaryFromCache(&manager->_cache, registry);
-            AttributeDictionarySet(cloneAttributes, entry->attributes);
-
-            /* Reserve space for 2 new entries */
-            ListReserveRange(&manager->_entries, entryIndex + 1, 2);
-
-            /* Middle entry: gets modified attributes */
-            entry = ListGetRef(&manager->_entries, entryIndex + 1);
-            entry->index = rangeStart;
-            entry->attributes = modifiedAttributes;
-
-            /* Right entry: keeps original attributes */
-            entry = ListGetRef(&manager->_entries, entryIndex + 2);
-            entry->index = rangeEnd;
-            entry->attributes = cloneAttributes;
-        }
-    } else {
-        /* CASE 3: Operation spans multiple entries - handle boundaries and interior */
-        SBBoolean entryProcessed = SBFalse;
-
-        /* Split at range start if needed */
-        if (SplitAttributesEntry(manager, entryIndex, rangeStart,
-                operation, params, SplitUpdateTargetRight)) {
-            entryProcessed = SBTrue;    /* Split already applied operation */
-            entryIndex += 1;            /* Move to new right-side entry */
-        }
-
-        /* Process all entries intersecting with the operation range */
-        while (rangeStart < rangeEnd) {
-            entry = ListGetRef(&manager->_entries, entryIndex);
-            entryEnd = GetAttributeEntryEndIndex(manager, entryIndex);
-
-            /* Split at range end if current entry extends beyond operation range */
-            if (entryEnd > rangeEnd) {
-                /*
-                 * Split at range end - modified attributes go to left side (range interior) so the
-                 * portion inside range gets the operation applied
-                 */
-                SplitAttributesEntry(manager, entryIndex, rangeEnd,
-                    operation, params, SplitUpdateTargetLeft);
-                /* Remaining portion beyond range is unmodified */
-                break;
-            }
-
-            /* Apply operation to current entry if not already processed by split */
-            if (!entryProcessed) {
-                ApplyOperationToAttributes(entry->attributes, operation, params, NULL);
-            }
-
-            /* Advance to next entry */
-            rangeStart = entryEnd;
-            entryIndex += 1;
-            entryProcessed = SBFalse;
-        }
-    }
-}
-
-/**
- * Applies a set of attributes over a range by merging them into existing attributes.
- */
-static void ApplyAttributesOverRange(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger length, AttributeDictionaryRef attributes)
-{
-    AttributeOperationParams params;
-    params.apply.attributes = attributes;
-
-    ApplyOperationOverRange(manager, index, length, AttributeOperationApply, params);
-}
-
-/**
- * Removes a specific attribute from a range of code units.
- */
-static void RemoveAttributeFromRange(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger length, SBAttributeID attributeID)
-{
-    AttributeOperationParams params;
-    params.remove.attributeID = attributeID;
-
-    ApplyOperationOverRange(manager, index, length, AttributeOperationRemove, params);
-}
-
-/**
- * Adjusts paragraph-scoped attributes after text has been removed.
- *
- * When text is removed, separate paragraphs may merge into one. This function ensures
- * paragraph-scoped attributes are consistent across the merged boundary by:
- * - Copying paragraph attributes from before the merge point to the second half
- * - Copying paragraph attributes from after the merge point to the first half
- */
-static void AdjustParagraphAttributesAfterMerge(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger newLength)
-{
-    SBUInteger rangeEnd = index + newLength;
-    SBUInteger mergePointIndex = rangeEnd;
-
-    if (mergePointIndex > 0 && mergePointIndex < manager->_stringLength) {
-        TextAnalysisRef analysis = manager->analysis;
-        SBUInteger precedingIndex = mergePointIndex - 1;
-        SBUInteger paragraphIndex;
-        SBBoolean paragraphsMerged;
-        TextParagraphRef precedingParagraph;
-        TextParagraphRef followingParagraph;
-
-        paragraphIndex = TextAnalysisGetCodeUnitParagraphIndex(analysis, precedingIndex);
-        precedingParagraph = ListGetRef(&analysis->paragraphs, paragraphIndex);
-        followingParagraph = precedingParagraph;
-        paragraphsMerged = (precedingParagraph && followingParagraph
-            && precedingParagraph == followingParagraph);
-
-        if (paragraphsMerged) {
-            SBUInteger paragraphStart = precedingParagraph->index;
-            SBUInteger paragraphEnd = paragraphStart + precedingParagraph->length;
-            AttributeDictionaryRef paragraphAttributes;
-            AttributeEntry *entry;
-
-            paragraphAttributes = &manager->_tempDict;
-
-            /* Extract paragraph-scoped attributes from before the merge point */
-            entry = AttributeManagerFindEntry(manager, precedingIndex, NULL, NULL);
-
-            AttributeDictionaryFilter(entry->attributes,
-                SBAttributeScopeParagraph, SBAttributeGroupNone, paragraphAttributes);
-
-            if (!AttributeDictionaryIsEmpty(paragraphAttributes)) {
-                /* Apply to the second half of the merged paragraph */
-                ApplyAttributesOverRange(manager,
-                    mergePointIndex, paragraphEnd - mergePointIndex, paragraphAttributes);
-            }
-
-            /* Extract paragraph-scoped attributes from after the merge point */
-            entry = AttributeManagerFindEntry(manager, mergePointIndex, NULL, NULL);
-
-            AttributeDictionaryFilter(entry->attributes,
-                SBAttributeScopeParagraph, SBAttributeGroupNone, paragraphAttributes);
-
-            if (!AttributeDictionaryIsEmpty(paragraphAttributes)) {
-                /* Apply to the first half of the merged paragraph */
-                ApplyAttributesOverRange(manager,
-                    paragraphStart, mergePointIndex - paragraphStart, paragraphAttributes);
-            }
-        }
-    }
-}
-
-/**
- * Inserts the first attribute entry at index 0 with an empty attribute dictionary.
- *
- * This is called during initialization to create a base entry covering the entire text.
- */
-static void InsertFirstAttributeEntry(AttributeManagerRef manager, SBAttributeRegistryRef registry)
-{
-    AttributeEntry entry;
-
-    entry.index = 0;
-    entry.attributes = AcquireAttributeDictionaryFromCache(&manager->_cache, registry);
-
-    ListAdd(&manager->_entries, &entry);
-}
-
-/**
- * Removes and caches a range of attribute entries.
- *
- * Attempts to cache each removed entry's dictionary for reuse, then removes all entries in the
- * specified range from the entries list.
- */
-static void RemoveAttributeEntryRange(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger length)
-{
-    SBAttributeRegistryRef registry = manager->_registry;
-    SBUInteger rangeEnd = index + length;
-    SBUInteger entryIndex;
-
-    for (entryIndex = index; entryIndex < rangeEnd; entryIndex++) {
-        AttributeEntry *entry = ListGetRef(&manager->_entries, entryIndex);
-        StoreAttributeDictionaryInCache(&manager->_cache, entry->attributes, registry);
-    }
-
-    ListRemoveRange(&manager->_entries, index, length);
-}
-
-SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager,
-    TextAnalysisRef analysis, SBAttributeRegistryRef registry)
+SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager, TextAnalysisRef analysis,
+    SBAttributeRegistryRef registry)
 {
     manager->analysis = analysis;
     manager->_registry = registry;
     manager->_stringLength = 0;
 
     if (registry) {
-        /* Initialize all structures only when a registry is provided */
-        InitializeAttributeDictionaryCache(&manager->_cache);
-        AttributeDictionaryInitialize(&manager->_tempDict, registry);
         ListInitialize(&manager->_entries, sizeof(AttributeEntry));
-        InsertFirstAttributeEntry(manager, registry);
+        InsertEntry(manager, 0, 0, NULL);
     }
 }
 
 SB_INTERNAL void AttributeManagerFinalize(AttributeManagerRef manager)
 {
-    SBAttributeRegistryRef registry = manager->_registry;
-
-    if (registry) {
-        SBUInteger entryCount = manager->_entries.count;
-        SBUInteger entryIndex;
-
-        AttributeDictionaryFinalize(&manager->_tempDict);
-        FinalizeAttributeDictionaryCache(&manager->_cache);
-
-        /* Finalize all entries */
-        for (entryIndex = 0; entryIndex < entryCount; entryIndex++) {
-            AttributeEntry *entry = ListGetRef(&manager->_entries, entryIndex);
-            AttributeDictionaryDestroy(entry->attributes);
-        }
-
+    if (manager->_registry) {
+        RemoveEntries(manager, 0, manager->_entries.count);
         ListFinalize(&manager->_entries);
     }
 }
 
 SB_INTERNAL void AttributeManagerCopyAttributes(AttributeManagerRef manager,
-    const AttributeManager *source)
+    const AttributeManager *sourceManager)
 {
-    SBAttributeRegistryRef registry = manager->_registry;
-
-    if (registry) {
-        SBUInteger entryCount = source->_entries.count;
+    if (manager->_registry) {
+        SBUInteger entryCount = sourceManager->_entries.count;
         SBUInteger entryIndex;
 
-        /* Clear existing entries and cache their dictionaries */
-        RemoveAttributeEntryRange(manager, 0, manager->_entries.count);
-        /* Reserve space for source entries */
-        ListReserveRange(&manager->_entries, 0, entryCount);
+        RemoveEntries(manager, 0, manager->_entries.count);
 
-        /* Deep copy each entry and its attributes */
         for (entryIndex = 0; entryIndex < entryCount; entryIndex++) {
-            const AttributeEntry *sourceEntry = ListGetRef(&source->_entries, entryIndex);
-            AttributeEntry *newEntry = ListGetRef(&manager->_entries, entryIndex);
-            AttributeDictionaryRef cloneAttributes;
+            const AttributeEntry *sourceEntry = ListGetRef(&sourceManager->_entries, entryIndex);
 
-            cloneAttributes = AcquireAttributeDictionaryFromCache(&manager->_cache, registry);
-            AttributeDictionarySet(cloneAttributes, sourceEntry->attributes);
-
-            newEntry->index = sourceEntry->index;
-            newEntry->attributes = cloneAttributes;
+            InsertEntry(manager, entryIndex, sourceEntry->index, &sourceEntry->attributes);
         }
 
-        manager->_stringLength = source->_stringLength;
+        manager->_stringLength = sourceManager->_stringLength;
     }
 }
 
 SB_INTERNAL AttributeEntry *AttributeManagerFindEntry(AttributeManagerRef manager,
     SBUInteger stringIndex, SBUInteger *entryIndex, SBUInteger *entryEnd)
 {
-    AttributeEntry *entries = manager->_entries.items;
-    SBUInteger count = manager->_entries.count;
-    SBUInteger stringLength = manager->_stringLength;
-    SBUInteger low;
-    SBUInteger high;
+    SBUInteger foundIndex;
 
-    SBAssert(entries && count > 0);
+    /* The string index MUST be valid. */
+    SBAssert(stringIndex < manager->_stringLength);
 
-    low = 0;
-    high = count - 1;
+    foundIndex = FindEntryIndex(manager, stringIndex);
 
-    while (low <= high) {
-        SBUInteger mid = low + (high - low) / 2;
-        AttributeEntry *entry;
-        SBUInteger runStart;
-        SBUInteger runEnd;
-
-        entry = &entries[mid];
-        runStart = entry->index;
-        runEnd = (mid < count - 1) ? entries[mid + 1].index : stringLength;
-
-        if (stringIndex < runStart) {
-            /* Target is before the current entry */
-            high = mid - 1;
-        } else if (stringIndex >= runEnd) {
-            /* Target is after the current entry */
-            low = mid + 1;
-        } else {
-            /* Target is within the current entry */
-            if (entryIndex) {
-                *entryIndex = mid;
-            }
-            if (entryEnd) {
-                *entryEnd = runEnd;
-            }
-
-            return entry;
-        }
+    if (entryIndex) {
+        *entryIndex = foundIndex;
+    }
+    if (entryEnd) {
+        *entryEnd = GetEntryEnd(manager, foundIndex);
     }
 
-    return NULL;
+    return GetEntry(manager, foundIndex);
 }
 
-SB_INTERNAL void AttributeManagerReplaceRange(AttributeManagerRef manager,
-    SBUInteger replaceStart, SBUInteger oldLength, SBUInteger newLength)
+SB_INTERNAL void AttributeManagerReplaceRange(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger oldLength, SBUInteger newLength)
 {
-    SBAttributeRegistryRef registry = manager->_registry;
+    if (oldLength == 0) {
+        AttributeManagerInsertRange(manager, index, newLength);
+    } else if (newLength == 0) {
+        AttributeManagerDeleteRange(manager, index, oldLength);
+    } else if (manager->_registry) {
+        SBUInteger startEntryIndex = SplitEntry(manager, index);
+        SBUInteger endEntryIndex = SplitEntry(manager, index + oldLength);
 
-    if (registry) {
-        SBUInteger replaceEnd = replaceStart + oldLength;
-        SBInteger lengthDelta = (SBInteger)(newLength - oldLength);
+        /* The new code units take the attributes of the first replaced code unit */
+        startEntryIndex += 1;
+        RemoveEntries(manager, startEntryIndex, endEntryIndex - startEntryIndex);
+        ShiftEntries(manager, startEntryIndex, oldLength, newLength);
+        manager->_stringLength = manager->_stringLength - oldLength + newLength;
 
-        if (replaceStart == manager->_stringLength) {
-            /* Appending at end - no entries to adjust */
-            manager->_stringLength += lengthDelta;
-        } else if (manager->_entries.count == 1) {
-            /* Single entry covers all text - simple update */
-            manager->_stringLength += lengthDelta;
-        } else {
-            SBUInteger stringIndex;
-            SBUInteger firstIndex;
-            SBUInteger entryEnd;
-            SBUInteger shiftStart;
-
-            /* Select which adjacent code unit's attributes to extend into the range */
-            if (oldLength == 0 && replaceStart > 0) {
-                /* Insertion: use attributes from the code unit before insertion point */
-                stringIndex = replaceStart - 1;
-            } else {
-                /* Replacement: use attributes from the first replaced code unit */
-                stringIndex = replaceStart;
-            }
-
-            /* Find the entry containing the reference code unit */
-            AttributeManagerFindEntry(manager, stringIndex, &firstIndex, &entryEnd);
-            shiftStart = firstIndex + 1;
-
-            /* Remove entries that are completely covered by the replacement range */
-            if (entryEnd < replaceEnd) {
-                SBUInteger removalStart = firstIndex + 1; /* Keep first entry */
-                SBUInteger removalCount = 0;
-                SBUInteger scanIndex;
-
-                /* Scan entries to find which ones are completely covered */
-                for (scanIndex = removalStart; scanIndex < manager->_entries.count; scanIndex++) {
-                    entryEnd = GetAttributeEntryEndIndex(manager, scanIndex);
-
-                    if (entryEnd <= replaceEnd) {
-                        /* This entry is completely within replacement range - mark for removal */
-                        removalCount += 1;
-                    } else {
-                        /* Entry extends beyond replacement range - adjust its start position */
-                        AttributeEntry *currentEntry = ListGetRef(&manager->_entries, scanIndex);
-                        currentEntry->index = replaceEnd;
-                        break;
-                    }
-                }
-
-                /* Remove all marked entries */
-                RemoveAttributeEntryRange(manager, removalStart, removalCount);
-            }
-
-            /* Special handling for pure deletions */
-            if (newLength == 0) {
-                AttributeEntry *entry = ListGetRef(&manager->_entries, firstIndex);
-                entryEnd = GetAttributeEntryEndIndex(manager, firstIndex);
-
-                /* Check if the first entry exactly matches the deleted range */
-                if (entry->index == replaceStart && entryEnd == replaceEnd) {
-                    if (firstIndex != 0 || manager->_entries.count > 1) {
-                        /* Safe to delete - not the only entry */
-                        RemoveAttributeEntryRange(manager, firstIndex, 1);
-                        shiftStart -= 1;
-                    } else {
-                        /* This is the only entry - reset it to cover the empty text */
-                        AttributeDictionaryClear(entry->attributes);
-                        entry->index = 0;
-                    }
-                }
-            }
-
-            /* Shift all entries after the modified region */
-            ShiftAttributeEntryRanges(manager, shiftStart, lengthDelta);
-            manager->_stringLength += lengthDelta;
-
-            if (newLength == 0 || oldLength > 0) {
-                /* Deletion or replacement can cause paragraph merges */
-                AdjustParagraphAttributesAfterMerge(manager, replaceStart, newLength);
-            }
-        }
+        JoinEqualEntries(manager, index, index + newLength);
+        UnifyParagraphAttributesAroundEdit(manager, index, newLength);
     }
 }
 
-SB_INTERNAL void AttributeManagerSetAttribute(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger length, SBAttributeID attributeID, const void *attributeValue)
+SB_INTERNAL void AttributeManagerInsertRange(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length)
 {
-    SBAttributeRegistryRef registry = manager->_registry;
+    if (manager->_registry && length > 0) {
+        SBUInteger entryIndex = FindEntryIndex(manager, index);
+        AttributeEntry *attributeEntry;
 
+        attributeEntry = GetEntry(manager, entryIndex);
+
+        /*
+         * The new code units take the attributes of the previous code unit, or of the next one at
+         * the start of a paragraph, by growing the entry holding that code unit.
+         */
+        if (attributeEntry->index != index || IsParagraphStart(manager, index)) {
+            entryIndex += 1;
+        }
+
+        ShiftEntries(manager, entryIndex, 0, length);
+        manager->_stringLength += length;
+
+        UnifyParagraphAttributesAroundEdit(manager, index, length);
+    }
+}
+
+SB_INTERNAL void AttributeManagerDeleteRange(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length)
+{
+    if (manager->_registry && length > 0) {
+        SBUInteger startEntryIndex = SplitEntry(manager, index);
+        SBUInteger endEntryIndex = SplitEntry(manager, index + length);
+
+        RemoveEntries(manager, startEntryIndex, endEntryIndex - startEntryIndex);
+        ShiftEntries(manager, startEntryIndex, length, 0);
+        manager->_stringLength -= length;
+
+        if (manager->_entries.count == 0) {
+            InsertEntry(manager, 0, 0, NULL);
+        }
+
+        JoinEqualEntries(manager, index, index);
+        UnifyParagraphAttributesAroundEdit(manager, index, 0);
+    }
+}
+
+SB_INTERNAL void AttributeManagerSetAttribute(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length, SBAttributeID attributeID, const void *attributeValue)
+{
+    const SBAttributeInfo *attributeInfo;
+
+    /* The range MUST NOT be empty. */
     SBAssert(length > 0);
 
-    if (registry) {
-        const SBAttributeInfo *attributeInfo;
+    attributeInfo = GetAttributeInfo(manager, attributeID);
 
-        attributeInfo = SBAttributeRegistryGetInfoReference(registry, attributeID);
+    if (attributeInfo) {
+        TextAnalysisRef analysis = manager->analysis;
+        SBUInteger startIndex = index;
+        SBUInteger endIndex = index + length;
 
-        if (attributeInfo) {
-            AttributeDictionaryRef attributes = &manager->_tempDict;
-
-            /* Expand the range for paragraph-scoped attributes */
-            if (attributeInfo->scope == SBAttributeScopeParagraph) {
-                SBUInteger startIndex = index;
-                SBUInteger endIndex = startIndex + length;
-
-                ExpandRangeToIncludeBoundaryParagraphs(manager, &startIndex, &endIndex);
-
-                index = startIndex;
-                length = endIndex - startIndex;
-            }
-
-            /* Prepare single-item dictionary with the attribute */
-            AttributeDictionaryClear(attributes);
-            AttributeDictionaryPut(attributes, attributeID, attributeValue, NULL);
-
-            /* Apply over the (possibly expanded) range */
-            ApplyAttributesOverRange(manager, index, length, attributes);
-
-            /* Attribute changes affect itemization/shaping without touching paragraph
-             * boundaries, so invalidate the affected paragraphs' cached userInfo directly. */
-            TextAnalysisInvalidateParagraphUserInfo(manager->analysis, index, length);
+        if (attributeInfo->scope == SBAttributeScopeParagraph) {
+            ExpandToParagraphs(manager, &startIndex, &endIndex);
         }
+
+        PutAttributeOverRange(manager, startIndex, endIndex, attributeID, attributeValue);
+        TextAnalysisInvalidateParagraphUserInfo(analysis, startIndex, endIndex - startIndex);
     }
 }
 
-SB_INTERNAL void AttributeManagerRemoveAttribute(AttributeManagerRef manager,
-    SBUInteger index, SBUInteger length, SBAttributeID attributeID)
+SB_INTERNAL void AttributeManagerRemoveAttribute(AttributeManagerRef manager, SBUInteger index,
+    SBUInteger length, SBAttributeID attributeID)
 {
-    SBAttributeRegistryRef registry = manager->_registry;
+    const SBAttributeInfo *attributeInfo;
 
+    /* The range MUST NOT be empty. */
     SBAssert(length > 0);
 
-    if (registry) {
-        const SBAttributeInfo *attributeInfo;
+    attributeInfo = GetAttributeInfo(manager, attributeID);
 
-        attributeInfo = SBAttributeRegistryGetInfoReference(registry, attributeID);
+    if (attributeInfo) {
+        TextAnalysisRef analysis = manager->analysis;
+        SBUInteger startIndex = index;
+        SBUInteger endIndex = index + length;
 
-        if (attributeInfo) {
-            /* Update the range in case of paragraph scope */
-            if (attributeInfo->scope == SBAttributeScopeParagraph) {
-                SBUInteger startIndex = index;
-                SBUInteger endIndex = startIndex + length;
+        if (attributeInfo->scope == SBAttributeScopeParagraph) {
+            ShrinkToParagraphs(manager, &startIndex, &endIndex);
+        }
 
-                ShrinkRangeToExcludeBoundaryParagraphs(manager, &startIndex, &endIndex);
-
-                index = startIndex;
-                length = endIndex - startIndex;
-            }
-
-            if (length > 0) {
-                RemoveAttributeFromRange(manager, index, length, attributeID);
-
-                /* Attribute changes affect itemization/shaping without touching paragraph
-                 * boundaries, so invalidate the affected paragraphs' cached userInfo directly. */
-                TextAnalysisInvalidateParagraphUserInfo(manager->analysis, index, length);
-            }
+        if (startIndex < endIndex) {
+            RemoveAttributeOverRange(manager, startIndex, endIndex, attributeID);
+            TextAnalysisInvalidateParagraphUserInfo(analysis, startIndex, endIndex - startIndex);
         }
     }
 }
 
-SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringID(AttributeManagerRef manager,
-    SBUInteger *runStart, SBUInteger rangeEnd,
-    SBAttributeID attributeID, AttributeDictionaryRef output)
+SB_INTERNAL SBBoolean AttributeManagerGetOnwardRun(AttributeManagerRef manager,
+    SBUInteger *runStart, SBUInteger rangeEnd, const SBAttributeFilter *filter,
+    AttributeDictionaryRef runAttributes)
 {
-    SBAttributeRegistryRef registry = manager->_registry;
-    SBUInteger entryIndex;
-    const AttributeEntry *entry;
-    const void *initialValue;
+    SBBoolean hasRun = (*runStart < rangeEnd);
 
-    /* Clear output dictionary before populating */
-    if (output) {
-        AttributeDictionaryClear(output);
-    }
+    if (hasRun) {
+        AttributeEntry *runEntry = MoveToRunEnd(manager, runStart, rangeEnd, filter);
 
-    /* Check for the possibility of a next run first */
-    if (*runStart >= rangeEnd) {
-        return SBFalse;
-    }
-
-    /* Get the first entry and look for the attribute in it */
-    entry = AttributeManagerFindEntry(manager, *runStart, &entryIndex, runStart);
-    initialValue = AttributeDictionaryFindValue(entry->attributes, attributeID);
-
-    entryIndex += 1;
-
-    if (initialValue) {
-        /* Put the initial item to the output dictionary */
-        if (output) {
-            AttributeDictionaryPut(output, attributeID, initialValue, NULL);
+        if (runAttributes) {
+            AttributeDictionaryFilter(&runEntry->attributes, filter, runAttributes);
         }
-
-        /* Iterate while the attribute value remains the same */
-        while (*runStart < rangeEnd) {
-            SBBoolean valuesMatched = SBFalse;
-            const void *subsequentValue;
-
-            entry = ListGetRef(&manager->_entries, entryIndex);
-            subsequentValue = AttributeDictionaryFindValue(entry->attributes, attributeID);
-
-            /* Check if the attribute value matches */
-            if (subsequentValue) {
-                valuesMatched = SBAttributeRegistryIsEqualAttribute(registry,
-                    initialValue, subsequentValue);
-            }
-
-            /* Stop if the value changes */
-            if (!valuesMatched) {
-                break;
-            }
-
-            *runStart = GetAttributeEntryEndIndex(manager, entryIndex);
-            entryIndex += 1;
-        }
-    } else {
-        /* Iterate while the attribute doesn't exist */
-        while (*runStart < rangeEnd) {
-            const void *subsequentItem;
-
-            entry = ListGetRef(&manager->_entries, entryIndex);
-            subsequentItem = AttributeDictionaryFindValue(entry->attributes, attributeID);
-
-            /* Stop when the attribute appears */
-            if (subsequentItem) {
-                break;
-            }
-
-            *runStart = GetAttributeEntryEndIndex(manager, entryIndex);
-            entryIndex += 1;
-        }
+    } else if (runAttributes) {
+        AttributeDictionaryClear(runAttributes);
     }
 
-    if (*runStart > rangeEnd) {
-        *runStart = rangeEnd;
-    }
-
-    return SBTrue;
-}
-
-SB_INTERNAL SBBoolean AttributeManagerGetOnwardRunByFilteringCollection(AttributeManagerRef manager,
-    SBUInteger *runStart, SBUInteger rangeEnd,
-    SBAttributeScope filterScope, SBAttributeGroup filterGroup, AttributeDictionaryRef output)
-{
-    SBUInteger entryIndex;
-    const AttributeEntry *firstEntry;
-    const AttributeEntry *entry;
-
-    /* Clear the output dictionary before populating */
-    if (output) {
-        AttributeDictionaryClear(output);
-    }
-
-    /* Check for the possibility of a next run first */
-    if (*runStart >= rangeEnd) {
-        return SBFalse;
-    }
-
-    /* Get the first entry and filter its attributes */
-    firstEntry = AttributeManagerFindEntry(manager, *runStart, &entryIndex, runStart);
-    if (output) {
-        AttributeDictionaryFilter(firstEntry->attributes, filterScope, filterGroup, output);
-    }
-
-    entryIndex += 1;
-
-    if (!AttributeDictionaryMatchAny(firstEntry->attributes, filterScope, filterGroup)) {
-        /* Iterate while no matching attributes exist */
-        while (*runStart < rangeEnd) {
-            entry = ListGetRef(&manager->_entries, entryIndex);
-
-            /* Stop when matching attributes appear */
-            if (AttributeDictionaryMatchAny(entry->attributes, filterScope, filterGroup)) {
-                break;
-            }
-
-            *runStart = GetAttributeEntryEndIndex(manager, entryIndex);
-            entryIndex += 1;
-        }
-    } else {
-        /* Iterate while the filtered attributes remain the same */
-        while (*runStart < rangeEnd) {
-            entry = ListGetRef(&manager->_entries, entryIndex);
-
-            /* Stop if filtered attributes change */
-            if (!AttributeDictionaryMatchAll(entry->attributes, filterScope, filterGroup,
-                    firstEntry->attributes)) {
-                break;
-            }
-
-            *runStart = GetAttributeEntryEndIndex(manager, entryIndex);
-            entryIndex += 1;
-        }
-    }
-
-    if (*runStart > rangeEnd) {
-        *runStart = rangeEnd;
-    }
-
-    return SBTrue;
+    return hasRun;
 }
 
 #endif

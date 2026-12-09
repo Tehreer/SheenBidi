@@ -56,6 +56,9 @@ private:
     void testAttributeAnyFilter();
     void testAttributeListReuse();
     void testAttributeRegistry();
+    void testParagraphAttributesAfterBoundaryEdit();
+    void testAttributesOfEmptiedText();
+    void testAttributeValueRetention();
     void testParagraphUserInfoProvider();
     void testParagraphUserInfoInvalidation();
     void testParagraphUserInfoCopySharing();

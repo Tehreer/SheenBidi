@@ -204,22 +204,6 @@ static TextParagraphRef GetCodeUnitParagraph(SBTextRef text, SBUInteger index,
 }
 
 /**
- * Resolves an optional attribute filter into the group and scope used by the collection based
- * attribute routines. A `NULL` filter selects every group and every scope.
- */
-static void GetCollectionFilterParams(const SBAttributeFilter *filter,
-    SBAttributeGroup *filterGroup, SBAttributeScope *filterScope)
-{
-    if (filter) {
-        *filterGroup = filter->group;
-        *filterScope = filter->scope;
-    } else {
-        *filterGroup = SBAttributeGroupNone;
-        *filterScope = SBAttributeScopeAny;
-    }
-}
-
-/**
  * Reports a range through optional out-parameters, as an offset and a length.
  */
 static void SetEffectiveRange(SBUInteger rangeStart, SBUInteger rangeEnd,
@@ -239,23 +223,7 @@ static void SetEffectiveRange(SBUInteger rangeStart, SBUInteger rangeEnd,
 static void FilterEntryAttributes(const AttributeEntry *entry, const SBAttributeFilter *filter,
     AttributeDictionaryRef output)
 {
-    if (filter && filter->attributeID != SBAttributeIDNone) {
-        SBAttributeID attributeID = filter->attributeID;
-        const void *value;
-
-        AttributeDictionaryClear(output);
-
-        value = AttributeDictionaryFindValue(entry->attributes, attributeID);
-        if (value) {
-            AttributeDictionaryPut(output, attributeID, value, NULL);
-        }
-    } else {
-        SBAttributeGroup filterGroup;
-        SBAttributeScope filterScope;
-
-        GetCollectionFilterParams(filter, &filterGroup, &filterScope);
-        AttributeDictionaryFilter(entry->attributes, filterScope, filterGroup, output);
-    }
+    AttributeDictionaryFilter(&entry->attributes, filter, output);
 }
 
 /**
@@ -269,17 +237,7 @@ static SBUInteger GetAttributeRunEnd(SBTextRef text, SBUInteger index, SBUIntege
     AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
     SBUInteger runEnd = index;
 
-    if (filter && filter->attributeID != SBAttributeIDNone) {
-        AttributeManagerGetOnwardRunByFilteringID(manager, &runEnd, rangeEnd,
-            filter->attributeID, output);
-    } else {
-        SBAttributeGroup filterGroup;
-        SBAttributeScope filterScope;
-
-        GetCollectionFilterParams(filter, &filterGroup, &filterScope);
-        AttributeManagerGetOnwardRunByFilteringCollection(manager, &runEnd, rangeEnd,
-            filterScope, filterGroup, output);
-    }
+    AttributeManagerGetOnwardRun(manager, &runEnd, rangeEnd, filter, output);
 
     return runEnd;
 }
@@ -356,8 +314,10 @@ SBUInteger SBTextGetRunInfo(SBTextRef text, SBUInteger index, SBUInteger maxLeng
     SBScript runScript = SBScriptNil;
     SBUInteger rangeEnd;
 
-    /* The index MUST be valid, the length MUST NOT be zero, the filter MUST NOT combine an
-     * attribute ID with a group, and levels and scripts MUST NOT end a run in a batch of edits. */
+    /*
+     * The index MUST be valid, the length MUST NOT be zero, the filter MUST NOT combine an
+     * attribute ID with a group, and levels and scripts MUST NOT end a run in a batch of edits.
+     */
     SBAssert(index < textLength && maxLength > 0 && SBAttributeFilterIsValid(attributeFilter)
         && !(text->isEditing && (boundaries & propertyBoundaries)));
 
@@ -473,7 +433,7 @@ const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index,
         /* The value stays the same over the stored entry holding the code unit */
         entry = AttributeManagerFindEntry(manager, index, NULL, &rangeEnd);
         rangeStart = entry->index;
-        value = AttributeDictionaryFindValue(entry->attributes, attributeID);
+        value = AttributeDictionaryFindValue(&entry->attributes, attributeID);
     }
 
     SetEffectiveRange(rangeStart, rangeEnd, effectiveOffset, effectiveLength);
@@ -695,6 +655,7 @@ SBMutableTextRef SBTextCreateMutableCopy(SBTextRef text)
 
 void SBTextBeginEditing(SBMutableTextRef text)
 {
+    /* The text MUST be mutable. */
     SBAssert(text->isMutable);
 
     if (!text->isMutable) {
@@ -707,6 +668,7 @@ void SBTextBeginEditing(SBMutableTextRef text)
 
 void SBTextEndEditing(SBMutableTextRef text)
 {
+    /* The text MUST be mutable. */
     SBAssert(text->isMutable);
 
     if (!text->isMutable) {
@@ -722,18 +684,38 @@ void SBTextEndEditing(SBMutableTextRef text)
 void SBTextSetCodeUnits(SBMutableTextRef text,
     const void *codeUnits, SBUInteger codeUnitCount)
 {
+    SBUInteger oldLength;
+
+    /* The text MUST be mutable. */
     SBAssert(text->isMutable);
 
     if (!text->isMutable) {
         return;
     }
 
-    SBTextReplaceCodeUnits(text, 0, text->buffer.codeUnits.count, codeUnits, codeUnitCount);
+    oldLength = text->buffer.codeUnits.count;
+
+    if (oldLength > 0 || codeUnitCount > 0) {
+        TextBufferReplaceCodeUnits(&text->buffer, 0, oldLength, codeUnits, codeUnitCount);
+        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, 0, oldLength, codeUnitCount);
+        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes,
+            0, oldLength, codeUnitCount);
+
+        /* Remove the attributes with the old content, so that the new content has none */
+        AttributeManagerDeleteRange(&text->attributeManager, 0, oldLength);
+        AttributeManagerInsertRange(&text->attributeManager, 0, codeUnitCount);
+
+        if (!text->isEditing) {
+            /* Perform immediate analysis if not in batch editing mode */
+            TextAnalysisFlush(&text->analysis, &text->buffer, &text->bidiTypes);
+        }
+    }
 }
 
 void SBTextAppendCodeUnits(SBMutableTextRef text,
     const void *codeUnits, SBUInteger codeUnitCount)
 {
+    /* The text MUST be mutable. */
     SBAssert(text->isMutable);
 
     if (!text->isMutable) {
@@ -746,6 +728,7 @@ void SBTextAppendCodeUnits(SBMutableTextRef text,
 void SBTextInsertCodeUnits(SBMutableTextRef text, SBUInteger index,
     const void *codeUnits, SBUInteger codeUnitCount)
 {
+    /* The text MUST be mutable and the index MUST be valid. */
     SBAssert(text->isMutable && index <= text->buffer.codeUnits.count);
 
     if (!text->isMutable) {
@@ -760,10 +743,11 @@ void SBTextInsertCodeUnits(SBMutableTextRef text, SBUInteger index,
         BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, index, 0, codeUnitCount);
 
         /* Re-derive paragraph boundaries; scripts/levels stay deferred */
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes, index, 0, codeUnitCount);
+        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes,
+            index, 0, codeUnitCount);
 
         /* Reserve attribute manager space */
-        AttributeManagerReserveRange(&text->attributeManager, index, codeUnitCount);
+        AttributeManagerInsertRange(&text->attributeManager, index, codeUnitCount);
 
         /* Perform immediate analysis if not in batch editing mode */
         if (!text->isEditing) {
@@ -777,6 +761,7 @@ void SBTextDeleteCodeUnits(SBMutableTextRef text, SBUInteger offset, SBUInteger 
     SBUInteger rangeEnd = offset + length;
     SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
 
+    /* The text MUST be mutable and the range MUST be valid. */
     SBAssert(text->isMutable && isRangeValid);
 
     if (!text->isMutable) {
@@ -786,8 +771,9 @@ void SBTextDeleteCodeUnits(SBMutableTextRef text, SBUInteger offset, SBUInteger 
     if (length > 0) {
         TextBufferDeleteCodeUnits(&text->buffer, offset, length);
         BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, offset, length, 0);
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes, offset, length, 0);
-        AttributeManagerRemoveRange(&text->attributeManager, offset, length);
+        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes,
+            offset, length, 0);
+        AttributeManagerDeleteRange(&text->attributeManager, offset, length);
 
         if (!text->isEditing) {
             /* Perform immediate analysis if not in batch editing mode */
@@ -802,6 +788,7 @@ void SBTextReplaceCodeUnits(SBMutableTextRef text, SBUInteger offset, SBUInteger
     SBUInteger rangeEnd = offset + length;
     SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
 
+    /* The text MUST be mutable and the range MUST be valid. */
     SBAssert(text->isMutable && isRangeValid);
 
     if (!text->isMutable) {
@@ -810,8 +797,10 @@ void SBTextReplaceCodeUnits(SBMutableTextRef text, SBUInteger offset, SBUInteger
 
     if (length > 0 || codeUnitCount > 0) {
         TextBufferReplaceCodeUnits(&text->buffer, offset, length, codeUnits, codeUnitCount);
-        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, offset, length, codeUnitCount);
-        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes, offset, length, codeUnitCount);
+        BidiTypesBufferReplaceRange(&text->bidiTypes, &text->buffer, offset, length,
+            codeUnitCount);
+        TextAnalysisReplaceRange(&text->analysis, &text->buffer, &text->bidiTypes,
+            offset, length, codeUnitCount);
         AttributeManagerReplaceRange(&text->attributeManager, offset, length, codeUnitCount);
 
         if (!text->isEditing) {
@@ -827,6 +816,7 @@ void SBTextSetAttribute(SBMutableTextRef text, SBUInteger offset, SBUInteger len
     SBUInteger rangeEnd = offset + length;
     SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
 
+    /* The text MUST be mutable and the range MUST be valid. */
     SBAssert(text->isMutable && isRangeValid);
 
     if (!text->isMutable) {
@@ -845,6 +835,7 @@ void SBTextRemoveAttribute(SBMutableTextRef text, SBUInteger offset, SBUInteger 
     SBUInteger rangeEnd = offset + length;
     SBBoolean isRangeValid = (rangeEnd <= text->buffer.codeUnits.count && offset <= rangeEnd);
 
+    /* The text MUST be mutable and the range MUST be valid. */
     SBAssert(text->isMutable && isRangeValid);
 
     if (!text->isMutable) {
