@@ -88,6 +88,27 @@ SB_INTERNAL SBUInteger TextBufferGetLength(TextBufferRef textBuffer)
     return textBuffer->codeUnits.count;
 }
 
+SB_INTERNAL SBBoolean TextBufferIsEqual(const TextBuffer *textBuffer,
+    const TextBuffer *otherBuffer)
+{
+    SBUInteger length = textBuffer->codeUnits.count;
+    SBBoolean isEqual;
+
+    isEqual = (textBuffer->encoding == otherBuffer->encoding
+        && length == otherBuffer->codeUnits.count);
+
+    /* Empty buffers may have no storage, which must not be passed to `memcmp` */
+    if (isEqual && length > 0) {
+        SBUInteger byteCount = length * textBuffer->codeUnits.itemSize;
+        int comparison;
+
+        comparison = memcmp(textBuffer->codeUnits.data, otherBuffer->codeUnits.data, byteCount);
+        isEqual = (comparison == 0);
+    }
+
+    return isEqual;
+}
+
 SB_INTERNAL SBUInteger TextBufferGetMaxCodeUnitsPerCodepoint(TextBufferRef textBuffer)
 {
     SBUInteger codeUnitCount = 0;

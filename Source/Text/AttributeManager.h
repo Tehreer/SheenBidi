@@ -65,6 +65,13 @@ SB_INTERNAL void AttributeManagerCopyAttributes(AttributeManagerRef manager,
     const AttributeManager *sourceManager);
 
 /**
+ * Checks whether every code unit has equal attributes in two managers, which MUST have the same
+ * registry and, if they have one, the same length.
+ */
+SB_INTERNAL SBBoolean AttributeManagerIsEqual(const AttributeManager *manager,
+    const AttributeManager *otherManager);
+
+/**
  * Returns the entry holding a code unit, optionally reporting its list index and its end.
  */
 SB_INTERNAL AttributeEntry *AttributeManagerFindEntry(AttributeManagerRef manager,

@@ -224,6 +224,12 @@ static void verifyAttributeRuns(SBTextRef text, SBAttributeScope scope,
     verifyAttributeRuns(text, &filter, runs);
 }
 
+/* Checks the equality of two texts in both orders. */
+static void verifyEquality(SBTextRef first, SBTextRef second, bool isEqual) {
+    assert((SBTextIsEqual(first, second) == SBTrue) == isEqual);
+    assert((SBTextIsEqual(second, first) == SBTrue) == isEqual);
+}
+
 void TextTests::run() {
     testCreateImmutableText();
     testCreateEmptyMutableText();
@@ -262,6 +268,11 @@ void TextTests::run() {
     testParagraphUserInfoInvalidation();
     testParagraphUserInfoCopySharing();
     testParagraphUserInfoLifecycle();
+    testEqualityOfContent();
+    testEqualityOfDifferences();
+    testEqualityOfAttributes();
+    testEqualityValueProtocol();
+    testEqualityState();
 }
 
 void TextTests::testCreateImmutableText() {
@@ -2564,6 +2575,405 @@ void TextTests::testParagraphUserInfoLifecycle() {
     assert(state.liveCount == 0);
 
     SBTextConfigRelease(config);
+}
+
+void TextTests::testEqualityOfContent() {
+    const string content = "abc \xD7\x90\xD7\x91 123\nsecond";
+    const u16string content16 = u"abc \u05D0\u05D1 123\nsecond";
+    const u32string content32 = U"abc \u05D0\u05D1 123\nsecond";
+
+    const void *strings[] = { content.data(), content16.data(), content32.data() };
+    const SBUInteger lengths[] = { content.size(), content16.size(), content32.size() };
+    const SBStringEncoding encodings[] = {
+        SBStringEncodingUTF8, SBStringEncodingUTF16, SBStringEncodingUTF32
+    };
+    const SBTextConfigRef configs[] = { DefaultTextConfig, nullptr };
+
+    // Texts built separately from the same input are equal, as are their copies.
+    for (auto config : configs) {
+        for (size_t i = 0; i < 3; i++) {
+            auto first = SBTextCreate(strings[i], lengths[i], encodings[i], config);
+            auto second = SBTextCreate(strings[i], lengths[i], encodings[i], config);
+            auto copy = SBTextCreateCopy(first);
+            auto mutableCopy = SBTextCreateMutableCopy(first);
+
+            verifyEquality(first, first, true);
+            verifyEquality(first, second, true);
+            verifyEquality(first, copy, true);
+            verifyEquality(first, mutableCopy, true);
+
+            SBTextRelease(mutableCopy);
+            SBTextRelease(copy);
+            SBTextRelease(second);
+            SBTextRelease(first);
+        }
+
+        // Empty texts are equal, whether they never had content or lost it.
+        auto untouched = SBTextCreateMutable(SBStringEncodingUTF8, config);
+        auto created = SBTextCreate("", 0, SBStringEncodingUTF8, config);
+        auto emptied = SBTextCreateMutable(SBStringEncodingUTF8, config);
+        SBTextAppendCodeUnits(emptied, "abc", 3);
+        SBTextDeleteCodeUnits(emptied, 0, 3);
+
+        verifyEquality(untouched, created, true);
+        verifyEquality(untouched, emptied, true);
+
+        SBTextRelease(emptied);
+        SBTextRelease(created);
+        SBTextRelease(untouched);
+    }
+
+    // An edited text equals a freshly created one with the same content.
+    auto edited = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(edited, "first third", 11);
+    SBTextInsertCodeUnits(edited, 6, "second\n", 7);
+    SBTextReplaceCodeUnits(edited, 0, 5, "1st", 3);
+    SBTextDeleteCodeUnits(edited, 10, 1);
+    SBTextAppendCodeUnits(edited, "!", 1);
+
+    auto fresh = SBTextCreate("1st secondthird!", 16, SBStringEncodingUTF8, DefaultTextConfig);
+
+    verifyEquality(edited, fresh, true);
+
+    SBTextRelease(fresh);
+    SBTextRelease(edited);
+}
+
+void TextTests::testEqualityOfDifferences() {
+    auto verifyContents = [](const string &first, const string &second) {
+        auto firstText = SBTextCreate(first.data(), first.size(), SBStringEncodingUTF8,
+            DefaultTextConfig);
+        auto secondText = SBTextCreate(second.data(), second.size(), SBStringEncodingUTF8,
+            DefaultTextConfig);
+
+        verifyEquality(firstText, secondText, false);
+
+        SBTextRelease(secondText);
+        SBTextRelease(firstText);
+    };
+
+    verifyContents("abc", "abd");
+    verifyContents("abc", "xbc");
+    verifyContents("abc", "abcd");
+    verifyContents("", "a");
+    // Precomposed and decomposed forms are not normalized.
+    verifyContents("\xC3\xA9", "e\xCC\x81");
+    // Different malformed bytes, although both decode to the replacement character.
+    verifyContents("A\x80", "A\x81");
+
+    // The same characters in different encodings, with the same code unit count.
+    auto utf8Text = SBTextCreate("abc", 3, SBStringEncodingUTF8, nullptr);
+    auto utf16Text = SBTextCreate(u"abc", 3, SBStringEncodingUTF16, nullptr);
+    auto utf32Text = SBTextCreate(U"abc", 3, SBStringEncodingUTF32, nullptr);
+
+    verifyEquality(utf8Text, utf16Text, false);
+    verifyEquality(utf8Text, utf32Text, false);
+    verifyEquality(utf16Text, utf32Text, false);
+
+    SBTextRelease(utf32Text);
+    SBTextRelease(utf16Text);
+    SBTextRelease(utf8Text);
+
+    // Different base levels, even where they resolve to the same levels.
+    const SBLevel baseLevels[] = { SBLevelDefaultLTR, 0, SBLevelDefaultRTL };
+    const char *contents[] = { "", "abc" };
+
+    for (auto content : contents) {
+        vector<SBTextRef> texts;
+
+        for (auto baseLevel : baseLevels) {
+            auto config = SBTextConfigCreate();
+            SBTextConfigSetBaseLevel(config, baseLevel);
+            auto text = SBTextCreate(content, strlen(content), SBStringEncodingUTF8, config);
+            texts.push_back(text);
+            SBTextConfigRelease(config);
+        }
+
+        for (size_t i = 0; i < texts.size(); i++) {
+            for (size_t j = 0; j < texts.size(); j++) {
+                verifyEquality(texts[i], texts[j], i == j);
+            }
+        }
+
+        for (auto text : texts) {
+            SBTextRelease(text);
+        }
+    }
+
+    // Different registries, even if they were created alike and no attribute is set.
+    const SBAttributeInfo infos[] = {
+        {AttributeName::Color, 1, SBAttributeScopeCharacter},
+        {AttributeName::Alignment, 2, SBAttributeScopeParagraph}
+    };
+    auto registry = SBAttributeRegistryCreate(infos, 2, sizeof(AttributeValue), nullptr);
+    auto config = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(config, registry);
+
+    auto defaultText = SBTextCreate("abc", 3, SBStringEncodingUTF8, DefaultTextConfig);
+    auto otherText = SBTextCreate("abc", 3, SBStringEncodingUTF8, config);
+    auto plainText = SBTextCreate("abc", 3, SBStringEncodingUTF8, nullptr);
+
+    verifyEquality(defaultText, otherText, false);
+    verifyEquality(defaultText, plainText, false);
+
+    SBTextRelease(plainText);
+    SBTextRelease(otherText);
+    SBTextRelease(defaultText);
+    SBTextConfigRelease(config);
+    SBAttributeRegistryRelease(registry);
+}
+
+void TextTests::testEqualityOfAttributes() {
+    const string content = "abcdef\nghijkl\nmnopqr";
+    AttributeValue red = "red";
+    AttributeValue blue = "blue";
+
+    auto first = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(first, content.data(), content.size());
+    auto second = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(second, content.data(), content.size());
+
+    // Attributes set in one text only.
+    SBTextSetAttribute(first, 2, 6, AttributeID::Color, &red);
+    verifyEquality(first, second, false);
+
+    // The same attributes set in pieces, in another order.
+    SBTextSetAttribute(second, 5, 3, AttributeID::Color, &red);
+    SBTextSetAttribute(second, 2, 3, AttributeID::Color, &red);
+    verifyEquality(first, second, true);
+
+    // A different value.
+    SBTextSetAttribute(second, 4, 1, AttributeID::Color, &blue);
+    verifyEquality(first, second, false);
+    SBTextSetAttribute(second, 4, 1, AttributeID::Color, &red);
+    verifyEquality(first, second, true);
+
+    // A range which is one code unit off, at either end.
+    SBTextRemoveAttribute(second, 2, 1, AttributeID::Color);
+    verifyEquality(first, second, false);
+    SBTextSetAttribute(second, 2, 1, AttributeID::Color, &red);
+    SBTextSetAttribute(second, 8, 1, AttributeID::Color, &red);
+    verifyEquality(first, second, false);
+
+    // A removed attribute is the same as one which was never set.
+    SBTextRemoveAttribute(second, 8, 1, AttributeID::Color);
+    verifyEquality(first, second, true);
+
+    // A different attribute with the same value.
+    SBTextRemoveAttribute(second, 0, content.size(), AttributeID::Color);
+    SBTextSetAttribute(second, 2, 6, AttributeID::Alignment, &red);
+    verifyEquality(first, second, false);
+
+    // Paragraph attributes cover their whole paragraphs, whatever range was given.
+    SBTextRemoveAttribute(second, 0, content.size(), AttributeID::Alignment);
+    SBTextSetAttribute(second, 2, 6, AttributeID::Color, &red);
+    SBTextSetAttribute(first, 9, 1, AttributeID::Alignment, &blue);
+    SBTextSetAttribute(second, 7, 7, AttributeID::Alignment, &blue);
+    verifyEquality(first, second, true);
+    SBTextSetAttribute(second, 14, 1, AttributeID::Alignment, &blue);
+    verifyEquality(first, second, false);
+
+    SBTextRelease(second);
+    SBTextRelease(first);
+
+    // Runs which an edit brings together are joined, as if they had always been one.
+    auto verifyJoined = [&red](SBMutableTextRef text, const string &content) {
+        auto whole = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        SBTextAppendCodeUnits(whole, content.data(), content.size());
+        SBTextSetAttribute(whole, 0, content.size(), AttributeID::Color, &red);
+
+        SBUInteger effectiveLength = 0;
+        SBTextGetAttributeAtIndex(text, 0, AttributeID::Color, nullptr, &effectiveLength);
+        assert(effectiveLength == content.size());
+        verifyEquality(text, whole, true);
+
+        SBTextRelease(whole);
+    };
+
+    auto deleted = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(deleted, "abcdef", 6);
+    SBTextSetAttribute(deleted, 0, 2, AttributeID::Color, &red);
+    SBTextSetAttribute(deleted, 4, 2, AttributeID::Color, &red);
+    SBTextDeleteCodeUnits(deleted, 2, 2);
+    verifyJoined(deleted, "abef");
+
+    auto replaced = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(replaced, "abcdef", 6);
+    SBTextSetAttribute(replaced, 0, 3, AttributeID::Color, &red);
+    SBTextSetAttribute(replaced, 4, 2, AttributeID::Color, &red);
+    SBTextReplaceCodeUnits(replaced, 2, 2, "xyz", 3);
+    verifyJoined(replaced, "abxyzef");
+
+    SBTextRelease(replaced);
+    SBTextRelease(deleted);
+
+    // Attributes of an edited text and of a freshly attributed one.
+    auto edited = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(edited, "Hello", 5);
+    SBTextSetAttribute(edited, 0, 5, AttributeID::Color, &red);
+    SBTextAppendCodeUnits(edited, " World", 6);
+    SBTextRemoveAttribute(edited, 5, 6, AttributeID::Color);
+    SBTextDeleteCodeUnits(edited, 1, 3);
+
+    auto fresh = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(fresh, "Ho World", 8);
+    SBTextSetAttribute(fresh, 0, 2, AttributeID::Color, &red);
+
+    verifyEquality(edited, fresh, true);
+
+    SBTextRelease(fresh);
+    SBTextRelease(edited);
+}
+
+void TextTests::testEqualityValueProtocol() {
+    struct CountedValue {
+        const char *name;
+        int equalCount;
+        int retainCount;
+        int releaseCount;
+    };
+    using CountedValueRef = CountedValue *;
+
+    auto equal = [](const void *first, const void *second) -> SBBoolean {
+        auto value = *static_cast<const CountedValueRef *>(first);
+        auto otherValue = *static_cast<const CountedValueRef *>(second);
+        value->equalCount++;
+
+        return strcmp(value->name, otherValue->name) == 0;
+    };
+    auto retain = [](const void *value) -> const void * {
+        (*static_cast<const CountedValueRef *>(value))->retainCount++;
+        return value;
+    };
+    auto release = [](const void *value) {
+        (*static_cast<const CountedValueRef *>(value))->releaseCount++;
+    };
+
+    const SBAttributeInfo infos[] = {
+        {AttributeName::Color, 1, SBAttributeScopeCharacter}
+    };
+    SBAttributeValueProtocol protocol = { equal, retain, release };
+    auto registry = SBAttributeRegistryCreate(infos, 1, sizeof(CountedValueRef), &protocol);
+    auto colorID = SBAttributeRegistryGetAttributeID(registry, AttributeName::Color);
+    auto config = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(config, registry);
+
+    CountedValue red = { "red", 0, 0, 0 };
+    CountedValue otherRed = { "red", 0, 0, 0 };
+    CountedValueRef redRef = &red;
+    CountedValueRef otherRedRef = &otherRed;
+
+    auto first = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    SBTextAppendCodeUnits(first, "abcdef", 6);
+    auto second = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    SBTextAppendCodeUnits(second, "abcdef", 6);
+    auto third = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    SBTextAppendCodeUnits(third, "abcdeg", 6);
+
+    SBTextSetAttribute(first, 0, 6, colorID, &redRef);
+    SBTextSetAttribute(second, 0, 6, colorID, &otherRedRef);
+    SBTextSetAttribute(third, 0, 6, colorID, &otherRedRef);
+
+    auto retainCount = red.retainCount + otherRed.retainCount;
+    auto releaseCount = red.releaseCount + otherRed.releaseCount;
+    red.equalCount = 0;
+    otherRed.equalCount = 0;
+
+    // Values are not compared for the same object, nor when the code units differ.
+    verifyEquality(first, first, true);
+    verifyEquality(first, third, false);
+    assert(red.equalCount == 0 && otherRed.equalCount == 0);
+
+    // Distinct values are equal if the function of the protocol says so.
+    verifyEquality(first, second, true);
+    assert(red.equalCount + otherRed.equalCount > 0);
+
+    otherRed.name = "blue";
+    verifyEquality(first, second, false);
+    otherRed.name = "red";
+
+    // Comparing neither retains nor releases any value.
+    assert(red.retainCount + otherRed.retainCount == retainCount);
+    assert(red.releaseCount + otherRed.releaseCount == releaseCount);
+
+    SBTextRelease(third);
+    SBTextRelease(second);
+    SBTextRelease(first);
+    SBTextConfigRelease(config);
+    SBAttributeRegistryRelease(registry);
+
+    // Without a function, the bytes of the values are compared.
+    const char redName[] = "red";
+    const char otherRedName[] = "red";
+    AttributeValue redValue = redName;
+    AttributeValue otherRedValue = otherRedName;
+
+    auto plain = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(plain, "abc", 3);
+    auto otherPlain = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(otherPlain, "abc", 3);
+
+    SBTextSetAttribute(plain, 0, 3, AttributeID::Color, &redValue);
+    SBTextSetAttribute(otherPlain, 0, 3, AttributeID::Color, &otherRedValue);
+    verifyEquality(plain, otherPlain, false);
+
+    SBTextRelease(otherPlain);
+    SBTextRelease(plain);
+}
+
+void TextTests::testEqualityState() {
+    AttributeValue red = "red";
+
+    // A text in a batch of edits can be compared with one that is not.
+    auto editing = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(editing, "abc", 3);
+    auto finished = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+    SBTextAppendCodeUnits(finished, "abc\nxyz", 7);
+    SBTextSetAttribute(finished, 0, 2, AttributeID::Color, &red);
+    SBTextSetAttribute(finished, 5, 1, AttributeID::Alignment, &red);
+
+    SBTextBeginEditing(editing);
+    SBTextAppendCodeUnits(editing, "\nxyz", 4);
+    verifyEquality(editing, finished, false);
+    SBTextSetAttribute(editing, 0, 2, AttributeID::Color, &red);
+    SBTextSetAttribute(editing, 5, 1, AttributeID::Alignment, &red);
+    verifyEquality(editing, finished, true);
+    SBTextEndEditing(editing);
+    verifyEquality(editing, finished, true);
+
+    SBTextRelease(finished);
+    SBTextRelease(editing);
+
+    // The user infos of paragraphs and their providers do not matter.
+    auto provider = [](SBTextRef, SBUInteger, SBUInteger, void *context) -> const void * {
+        auto callCount = static_cast<int *>(context);
+        (*callCount)++;
+
+        return context;
+    };
+    SBParagraphUserInfoProtocol protocol = { provider, nullptr, nullptr };
+
+    int firstCallCount = 0;
+    int secondCallCount = 0;
+
+    auto firstConfig = SBTextConfigCreate();
+    auto secondConfig = SBTextConfigCreate();
+    SBTextConfigSetParagraphUserInfoProtocol(firstConfig, &protocol, &firstCallCount);
+    SBTextConfigSetParagraphUserInfoProtocol(secondConfig, &protocol, &secondCallCount);
+
+    auto first = SBTextCreate("abc\nxyz", 7, SBStringEncodingUTF8, firstConfig);
+    auto second = SBTextCreate("abc\nxyz", 7, SBStringEncodingUTF8, secondConfig);
+    auto plain = SBTextCreate("abc\nxyz", 7, SBStringEncodingUTF8, nullptr);
+
+    verifyEquality(first, second, true);
+    verifyEquality(first, plain, true);
+    assert(firstCallCount == 2 && secondCallCount == 2);
+
+    SBTextRelease(plain);
+    SBTextRelease(second);
+    SBTextRelease(first);
+    SBTextConfigRelease(secondConfig);
+    SBTextConfigRelease(firstConfig);
 }
 
 #ifdef STANDALONE_TESTING

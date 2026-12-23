@@ -429,6 +429,37 @@ SB_INTERNAL void AttributeManagerCopyAttributes(AttributeManagerRef manager,
     }
 }
 
+SB_INTERNAL SBBoolean AttributeManagerIsEqual(const AttributeManager *manager,
+    const AttributeManager *otherManager)
+{
+    SBBoolean isEqual = SBTrue;
+
+    /* The managers MUST have the same registry. */
+    SBAssert(manager->_registry == otherManager->_registry);
+
+    /* Without a registry, there are no attributes, and neither entries nor a length are kept */
+    if (manager->_registry) {
+        SBUInteger entryCount = manager->_entries.count;
+        SBUInteger entryIndex;
+
+        /* The lengths MUST be the same. */
+        SBAssert(manager->_stringLength == otherManager->_stringLength);
+
+        /* Equal neighbors are always joined, so equal attributes make the same entries */
+        isEqual = (entryCount == otherManager->_entries.count);
+
+        for (entryIndex = 0; isEqual && entryIndex < entryCount; entryIndex++) {
+            const AttributeEntry *entry = GetEntry(manager, entryIndex);
+            const AttributeEntry *otherEntry = GetEntry(otherManager, entryIndex);
+
+            isEqual = (entry->index == otherEntry->index
+                && AttributeDictionaryMatchAll(&entry->attributes, NULL, &otherEntry->attributes));
+        }
+    }
+
+    return isEqual;
+}
+
 SB_INTERNAL AttributeEntry *AttributeManagerFindEntry(AttributeManagerRef manager,
     SBUInteger stringIndex, SBUInteger *entryIndex, SBUInteger *entryEnd)
 {

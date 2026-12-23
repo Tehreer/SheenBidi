@@ -63,6 +63,11 @@ private:
     void testParagraphUserInfoInvalidation();
     void testParagraphUserInfoCopySharing();
     void testParagraphUserInfoLifecycle();
+    void testEqualityOfContent();
+    void testEqualityOfDifferences();
+    void testEqualityOfAttributes();
+    void testEqualityValueProtocol();
+    void testEqualityState();
 };
 
 }

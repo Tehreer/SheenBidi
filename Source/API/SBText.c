@@ -472,6 +472,23 @@ void SBTextGetParagraphInfo(SBTextRef text, SBUInteger index, SBParagraphInfo *p
     TextAnalysisGetCodeUnitParagraphInfo((TextAnalysisRef)&text->analysis, index, paragraphInfo);
 }
 
+SBBoolean SBTextIsEqual(SBTextRef text, SBTextRef otherText)
+{
+    SBBoolean isEqual = (text == otherText);
+
+    /*
+     * The bidi types and the analysis follow from the code units and the base level, so they need
+     * no comparison of their own.
+     */
+    if (!isEqual && text->analysis.baseLevel == otherText->analysis.baseLevel
+            && text->attributeRegistry == otherText->attributeRegistry
+            && TextBufferIsEqual(&text->buffer, &otherText->buffer)) {
+        isEqual = AttributeManagerIsEqual(&text->attributeManager, &otherText->attributeManager);
+    }
+
+    return isEqual;
+}
+
 SBUInteger SBTextGetRunInfo(SBTextRef text, SBUInteger index, SBUInteger maxLength,
     SBTextRunBoundary boundaries, const SBAttributeFilter *attributeFilter, SBLevel *resolvedLevel,
     SBScript *script, SBAttributeListRef attributeList)

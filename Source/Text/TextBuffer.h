@@ -54,6 +54,12 @@ SB_INTERNAL void TextBufferFinalize(TextBufferRef textBuffer);
 SB_INTERNAL SBUInteger TextBufferGetLength(TextBufferRef textBuffer);
 
 /**
+ * Checks whether two buffers have the same encoding and the same code units.
+ */
+SB_INTERNAL SBBoolean TextBufferIsEqual(const TextBuffer *textBuffer,
+    const TextBuffer *otherBuffer);
+
+/**
  * Returns the most code units a code point can take in the encoding of a buffer.
  */
 SB_INTERNAL SBUInteger TextBufferGetMaxCodeUnitsPerCodepoint(TextBufferRef textBuffer);

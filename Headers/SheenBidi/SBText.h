@@ -314,6 +314,37 @@ SB_PUBLIC void SBTextGetParagraphInfo(SBTextRef text, SBUInteger index,
     SBParagraphInfo *paragraphInfo);
 
 /* ----------------------------------
+ * Comparison
+ * ---------------------------------- */
+
+/**
+ * Checks whether two text objects are the same object or have equal content.
+ *
+ * Texts have equal content if they have the same encoding, the same configured base level, the
+ * same attribute registry object (or none), the same code units, and equal attributes at every code
+ * unit. Code units are compared as they are stored, without any Unicode normalization, so the same
+ * characters in different encodings or normalization forms are unequal.
+ *
+ * Attribute values are compared with the `equal` function of the value protocol of the registry, or
+ * byte for byte if it has none. That function must define an equivalence relation, must keep
+ * giving the same answer for values as long as they are stored, must be safe to call concurrently,
+ * and must not modify either text.
+ *
+ * Whether a text is mutable or in a batch of edits does not matter. The user infos of paragraphs,
+ * and the functions and the context that provide them, are not compared.
+ *
+ * Neither text is changed, so concurrent calls are safe as long as neither text is being modified.
+ *
+ * @param text
+ *      The first text object.
+ * @param otherText
+ *      The second text object.
+ * @return
+ *      `SBTrue` if the texts are equal, `SBFalse` otherwise.
+ */
+SB_PUBLIC SBBoolean SBTextIsEqual(SBTextRef text, SBTextRef otherText);
+
+/* ----------------------------------
  * Runs
  * ---------------------------------- */
 
