@@ -27,7 +27,7 @@ SB_EXTERN_C_BEGIN
 /**
  * A reference to a mutable list of attributes, sorted by attribute ID.
  *
- * Lists are created by the caller and filled by `SBTextGetAttributes`. A list has no
+ * Lists are created by the caller and filled by `SBTextGetEffectiveAttributes`. A list has no
  * attribute registry until a text first fills it. From then on it retains the registry of that
  * text, and uses it to retain, release and compare values. Filling it from a text with a different
  * registry releases the previous values through the previous registry and binds the list to the

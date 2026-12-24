@@ -17,6 +17,7 @@
 #ifndef _SHEENBIDI_TEXT_CONFIG_H
 #define _SHEENBIDI_TEXT_CONFIG_H
 
+#include <SheenBidi/SBAttributeInfo.h>
 #include <SheenBidi/SBAttributeRegistry.h>
 #include <SheenBidi/SBBase.h>
 #include <SheenBidi/SBTextType.h>
@@ -29,6 +30,20 @@ SB_EXTERN_C_BEGIN
  * Opaque reference to a configuration object required for text creation.
  */
 typedef struct _SBTextConfig *SBTextConfigRef;
+
+/**
+ * An attribute that the code units of a text have where the attribute is not set.
+ */
+typedef struct _SBDefaultAttribute {
+    /**
+     * The ID of the attribute.
+     */
+    SBAttributeID attributeID;
+    /**
+     * Pointer to the bytes of the value, as for `SBTextSetAttribute`.
+     */
+    const void *value;
+} SBDefaultAttribute;
 
 /**
  * Function type for supplying the user info of a paragraph whose user info is unset, either because
@@ -100,16 +115,31 @@ typedef struct _SBParagraphUserInfoProtocol {
 SB_PUBLIC SBTextConfigRef SBTextConfigCreate(void);
 
 /**
- * Sets the attribute registry used by any text created with this config.
+ * Sets the attribute registry used by any text created with this config, along with the default
+ * values of its attributes. Each call replaces both.
+ *
+ * An attribute that is not set on a text has its default value. The defaults of a text are fixed
+ * when it is created.
  *
  * @param config
  *      The text config object.
  * @param attributeRegistry
  *      Attribute registry reference; the text config retains it, releasing any registry
- *      previously set.
+ *      previously set. Can be `NULL` for texts without attributes.
+ * @param defaultAttributes
+ *      The default values, or `NULL` if `defaultAttributeCount` is zero. Each value is retained
+ *      through the registry's value protocol, if it has a retain function, and then copied. An
+ *      attribute that the registry does not have is skipped, and the last one of an ID wins. They
+ *      are ignored without a registry.
+ * @param defaultAttributeCount
+ *      The number of default values.
+ * @return
+ *      `SBTrue` if the registry and the defaults were set, or `SBFalse` if the defaults could not
+ *      be stored, in which case the config is left unchanged.
  */
-SB_PUBLIC void SBTextConfigSetAttributeRegistry(SBTextConfigRef config,
-    SBAttributeRegistryRef attributeRegistry);
+SB_PUBLIC SBBoolean SBTextConfigSetAttributeRegistry(SBTextConfigRef config,
+    SBAttributeRegistryRef attributeRegistry, const SBDefaultAttribute *defaultAttributes,
+    SBUInteger defaultAttributeCount);
 
 /**
  * Sets the base paragraph level policy for newly created texts.

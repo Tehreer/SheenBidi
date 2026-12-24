@@ -53,6 +53,11 @@ SB_INTERNAL void SBAttributeListBindRegistry(SBAttributeListRef list,
     ListGetPtr(&(list_)->_list, index_)
 
 /**
+ * Makes room for `itemCount` items, so that inserting them cannot fail.
+ */
+SB_INTERNAL SBBoolean SBAttributeListReserve(SBAttributeListRef list, SBUInteger itemCount);
+
+/**
  * Inserts a new item at `itemIndex`, retaining `attributeValue` through the list's own registry.
  */
 SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger itemIndex,

@@ -98,7 +98,7 @@ static const auto DefaultAttributeRegistry = [] {
 
 static const auto DefaultTextConfig = [] {
     auto config = SBTextConfigCreate();
-    SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry);
+    SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry, nullptr, 0);
     return TextConfigHolder(config);
 }();
 
@@ -168,12 +168,13 @@ static void verifyAttributeRuns(SBTextRef text, const SBAttributeFilter *filter,
         assert(length > 0);
 
         // The attributes at the start of the run agree, over a stored range inside the run.
-        SBUInteger effectiveOffset = SBInvalidIndex;
-        SBUInteger effectiveLength = 0;
-        SBTextGetAttributes(text, index, filter, pointList, &effectiveOffset, &effectiveLength);
+        SBUInteger rangeOffset = SBInvalidIndex;
+        SBUInteger rangeLength = 0;
+        SBTextGetEffectiveAttributes(text, index, filter, pointList,
+            &rangeOffset, &rangeLength);
         assert(SBAttributeListGetCount(pointList) == itemCount);
-        assert(effectiveOffset == index);
-        assert(effectiveLength > 0 && effectiveLength <= length);
+        assert(rangeOffset == index);
+        assert(rangeLength > 0 && rangeLength <= length);
 
         if (itemCount > 0) {
             auto &run = runs.at(runIndex);
@@ -199,7 +200,7 @@ static void verifyAttributeRuns(SBTextRef text, const SBAttributeFilter *filter,
                     &valueOffset, &valueLength);
                 assert(textValue != nullptr);
                 assert(*static_cast<const AttributeValue *>(textValue) == item->attributeValue);
-                assert(valueOffset == effectiveOffset && valueLength == effectiveLength);
+                assert(valueOffset == rangeOffset && valueLength == rangeLength);
             }
 
             assert(index == run.index);
@@ -222,6 +223,38 @@ static void verifyAttributeRuns(SBTextRef text, SBAttributeScope scope,
     const vector<AttributeRun> &runs) {
     SBAttributeFilter filter = { SBAttributeIDNone, SBAttributeGroupNone, scope };
     verifyAttributeRuns(text, &filter, runs);
+}
+
+/* Checks the runs of the attributes that apply over a text, set or default. */
+static void verifyEffectiveRuns(SBTextRef text, const SBAttributeFilter *filter,
+    const vector<AttributeRun> &runs) {
+    auto textLength = SBTextGetCodeUnitCount(text);
+    auto list = SBAttributeListCreate();
+    SBUInteger index = 0;
+    size_t runIndex = 0;
+
+    while (index < textLength) {
+        auto length = SBTextGetRunInfo(text, index, textLength - index,
+            SBTextRunBoundaryAttribute, filter, nullptr, nullptr, list);
+        map<SBAttributeID, AttributeValue> attributes;
+
+        for (SBUInteger i = 0; i < SBAttributeListGetCount(list); i++) {
+            auto item = reinterpret_cast<const AttributeItem *>(SBAttributeListGetItem(list, i));
+            attributes[item->attributeID] = item->attributeValue;
+        }
+
+        auto &run = runs.at(runIndex);
+        assert(index == run.index);
+        assert(length == run.length);
+        assert(attributes == run.attributes);
+
+        index += length;
+        runIndex += 1;
+    }
+
+    assert(runIndex == runs.size());
+
+    SBAttributeListRelease(list);
 }
 
 /* Checks the equality of two texts in both orders. */
@@ -273,6 +306,10 @@ void TextTests::run() {
     testEqualityOfAttributes();
     testEqualityValueProtocol();
     testEqualityState();
+    testDefaultAttributeRuns();
+    testDefaultParagraphAttributes();
+    testDefaultAttributeConfig();
+    testDefaultAttributeValues();
 }
 
 void TextTests::testCreateImmutableText() {
@@ -641,13 +678,13 @@ void TextTests::testCodeUnitAccessors() {
         assert(SBTextGetAttributeAtIndex(text, 0, AttributeID::Color, nullptr, nullptr) == nullptr);
 
         auto list = SBAttributeListCreate();
-        SBUInteger effectiveOffset = SBInvalidIndex;
-        SBUInteger effectiveLength = 0;
+        SBUInteger rangeOffset = SBInvalidIndex;
+        SBUInteger rangeLength = 0;
 
         // Without a registry, the list stays empty over the whole text.
-        SBTextGetAttributes(text, 1, nullptr, list, &effectiveOffset, &effectiveLength);
+        SBTextGetEffectiveAttributes(text, 1, nullptr, list, &rangeOffset, &rangeLength);
         assert(SBAttributeListGetCount(list) == 0);
-        assert(effectiveOffset == 0 && effectiveLength == 3);
+        assert(rangeOffset == 0 && rangeLength == 3);
         assert(SBTextGetRunInfo(text, 0, 3, SBTextRunBoundaryAll, nullptr,
             nullptr, nullptr, list) == 3);
         assert(SBAttributeListGetCount(list) == 0);
@@ -1842,7 +1879,7 @@ static SBAttributeRegistryRef createCountingRegistry() {
 void TextTests::testAttributeListReuse() {
     auto registry = createCountingRegistry();
     auto config = SBTextConfigCreate();
-    SBTextConfigSetAttributeRegistry(config, registry);
+    SBTextConfigSetAttributeRegistry(config, registry, nullptr, 0);
 
     auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
     SBTextAppendCodeUnits(text, "ABCDEF", 6);
@@ -1871,18 +1908,18 @@ void TextTests::testAttributeListReuse() {
     // Clearing an unbound list is harmless.
     SBAttributeListClear(list);
 
-    SBUInteger effectiveOffset = SBInvalidIndex;
-    SBUInteger effectiveLength = 0;
+    SBUInteger rangeOffset = SBInvalidIndex;
+    SBUInteger rangeLength = 0;
 
     // Filling retains the copied values, and reports the range of the stored attributes.
-    SBTextGetAttributes(text, 0, nullptr, list, &effectiveOffset, &effectiveLength);
+    SBTextGetEffectiveAttributes(text, 0, nullptr, list, &rangeOffset, &rangeLength);
     assert(SBAttributeListGetCount(list) == 2);
-    assert(effectiveOffset == 0 && effectiveLength == 3);
+    assert(rangeOffset == 0 && rangeLength == 3);
     assert(red.refcount == redHeldByText + 2);
     assert(*static_cast<const CountedPointer *>(SBAttributeListGetValue(list, first)) == &red);
 
     // Refilling releases the previous values before retaining the new ones.
-    SBTextGetAttributes(text, 3, nullptr, list, nullptr, nullptr);
+    SBTextGetEffectiveAttributes(text, 3, nullptr, list, nullptr, nullptr);
     assert(SBAttributeListGetCount(list) == 2);
     assert(red.refcount == redHeldByText + 1);
     assert(blue.refcount == blueHeldByText + 1);
@@ -1890,7 +1927,7 @@ void TextTests::testAttributeListReuse() {
 
     // An ID filter selects a single attribute.
     SBAttributeFilter idFilter = { second, SBAttributeGroupNone, SBAttributeScopeAny };
-    SBTextGetAttributes(text, 3, &idFilter, list, nullptr, nullptr);
+    SBTextGetEffectiveAttributes(text, 3, &idFilter, list, nullptr, nullptr);
     assert(SBAttributeListGetCount(list) == 1);
     assert(SBAttributeListGetItem(list, 0)->attributeID == second);
     assert(SBAttributeListGetValue(list, first) == nullptr);
@@ -1899,24 +1936,24 @@ void TextTests::testAttributeListReuse() {
 
     // A group filter that matches nothing leaves the list empty.
     SBAttributeFilter groupFilter = { SBAttributeIDNone, 7, SBAttributeScopeAny };
-    SBTextGetAttributes(text, 3, &groupFilter, list, nullptr, nullptr);
+    SBTextGetEffectiveAttributes(text, 3, &groupFilter, list, nullptr, nullptr);
     assert(SBAttributeListGetCount(list) == 0);
     assert(red.refcount == redHeldByText);
 
     // The range may begin before the code unit.
-    SBTextGetAttributes(text, 5, &idFilter, list, &effectiveOffset, &effectiveLength);
-    assert(effectiveOffset == 3 && effectiveLength == 3);
+    SBTextGetEffectiveAttributes(text, 5, &idFilter, list, &rangeOffset, &rangeLength);
+    assert(rangeOffset == 3 && rangeLength == 3);
 
     // Either part of the range may be left out.
-    effectiveOffset = SBInvalidIndex;
-    SBTextGetAttributes(text, 4, nullptr, list, &effectiveOffset, nullptr);
-    assert(effectiveOffset == 3);
-    effectiveLength = 0;
-    SBTextGetAttributes(text, 4, nullptr, list, nullptr, &effectiveLength);
-    assert(effectiveLength == 3);
+    rangeOffset = SBInvalidIndex;
+    SBTextGetEffectiveAttributes(text, 4, nullptr, list, &rangeOffset, nullptr);
+    assert(rangeOffset == 3);
+    rangeLength = 0;
+    SBTextGetEffectiveAttributes(text, 4, nullptr, list, nullptr, &rangeLength);
+    assert(rangeLength == 3);
 
     // Values in the list outlive edits of the text.
-    SBTextGetAttributes(text, 0, nullptr, list, nullptr, nullptr);
+    SBTextGetEffectiveAttributes(text, 0, nullptr, list, nullptr, nullptr);
     SBTextDeleteCodeUnits(text, 0, 6);
     assert(SBAttributeListGetCount(list) == 2);
     assert(*static_cast<const CountedPointer *>(SBAttributeListGetValue(list, first)) == &red);
@@ -1937,11 +1974,11 @@ void TextTests::testAttributeListReuse() {
 
     SBTextAppendCodeUnits(text, "Z", 1);
     SBTextSetAttribute(text, 0, 1, first, &redPointer);
-    SBTextGetAttributes(text, 0, nullptr, list, nullptr, nullptr);
+    SBTextGetEffectiveAttributes(text, 0, nullptr, list, nullptr, nullptr);
     assert(SBAttributeListGetCount(list) == 1);
 
     auto redBeforeRebind = red.refcount;
-    SBTextGetAttributes(otherText, 0, nullptr, list, nullptr, nullptr);
+    SBTextGetEffectiveAttributes(otherText, 0, nullptr, list, nullptr, nullptr);
     assert(red.refcount == redBeforeRebind - 1);
     assert(SBAttributeListGetCount(list) == 1);
     assert(*static_cast<const AttributeValue *>(
@@ -2114,7 +2151,7 @@ void TextTests::testParagraphUserInfoInvalidation() {
     auto config = SBTextConfigCreate();
     SBParagraphUserInfoProtocol protocol = { provider, retain, release };
     SBTextConfigSetParagraphUserInfoProtocol(config, &protocol, &state);
-    SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry);
+    SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry, nullptr, 0);
 
     // Editing inside one paragraph regenerates only that paragraph; an untouched paragraph keeps
     // its userInfo identity.
@@ -2493,7 +2530,7 @@ void TextTests::testAttributeValueRetention() {
     auto alignmentID = SBAttributeRegistryGetAttributeID(registry, AttributeName::Alignment);
 
     auto config = SBTextConfigCreate();
-    SBTextConfigSetAttributeRegistry(config, registry);
+    SBTextConfigSetAttributeRegistry(config, registry, nullptr, 0);
 
     auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
     assert(text != nullptr);
@@ -2707,7 +2744,7 @@ void TextTests::testEqualityOfDifferences() {
     };
     auto registry = SBAttributeRegistryCreate(infos, 2, sizeof(AttributeValue), nullptr);
     auto config = SBTextConfigCreate();
-    SBTextConfigSetAttributeRegistry(config, registry);
+    SBTextConfigSetAttributeRegistry(config, registry, nullptr, 0);
 
     auto defaultText = SBTextCreate("abc", 3, SBStringEncodingUTF8, DefaultTextConfig);
     auto otherText = SBTextCreate("abc", 3, SBStringEncodingUTF8, config);
@@ -2782,9 +2819,9 @@ void TextTests::testEqualityOfAttributes() {
         SBTextAppendCodeUnits(whole, content.data(), content.size());
         SBTextSetAttribute(whole, 0, content.size(), AttributeID::Color, &red);
 
-        SBUInteger effectiveLength = 0;
-        SBTextGetAttributeAtIndex(text, 0, AttributeID::Color, nullptr, &effectiveLength);
-        assert(effectiveLength == content.size());
+        SBUInteger rangeLength = 0;
+        SBTextGetAttributeAtIndex(text, 0, AttributeID::Color, nullptr, &rangeLength);
+        assert(rangeLength == content.size());
         verifyEquality(text, whole, true);
 
         SBTextRelease(whole);
@@ -2856,7 +2893,7 @@ void TextTests::testEqualityValueProtocol() {
     auto registry = SBAttributeRegistryCreate(infos, 1, sizeof(CountedValueRef), &protocol);
     auto colorID = SBAttributeRegistryGetAttributeID(registry, AttributeName::Color);
     auto config = SBTextConfigCreate();
-    SBTextConfigSetAttributeRegistry(config, registry);
+    SBTextConfigSetAttributeRegistry(config, registry, nullptr, 0);
 
     CountedValue red = { "red", 0, 0, 0 };
     CountedValue otherRed = { "red", 0, 0, 0 };
@@ -2974,6 +3011,334 @@ void TextTests::testEqualityState() {
     SBTextRelease(first);
     SBTextConfigRelease(secondConfig);
     SBTextConfigRelease(firstConfig);
+}
+
+void TextTests::testDefaultAttributeRuns() {
+    AttributeValue red = "red";
+    AttributeValue blue = "blue";
+    AttributeValue left = "left";
+    const SBDefaultAttribute defaults[] = {
+        {AttributeID::Color, &red},
+        {AttributeID::Alignment, &left}
+    };
+    auto config = SBTextConfigCreate();
+    assert(SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry, defaults, 2));
+
+    auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    SBTextAppendCodeUnits(text, "abc\ndef", 7);
+
+    const SBAttributeFilter colorID = {
+        AttributeID::Color, SBAttributeGroupNone, SBAttributeScopeAny
+    };
+    const SBAttributeFilter colorGroup = { SBAttributeIDNone, 1, SBAttributeScopeAny };
+    const SBAttributeFilter paragraphScope = {
+        SBAttributeIDNone, SBAttributeGroupNone, SBAttributeScopeParagraph
+    };
+    const map<SBAttributeID, AttributeValue> redLeft = {
+        {AttributeID::Color, red}, {AttributeID::Alignment, left}
+    };
+    const map<SBAttributeID, AttributeValue> blueLeft = {
+        {AttributeID::Color, blue}, {AttributeID::Alignment, left}
+    };
+
+    // The defaults apply to a text without any attribute.
+    verifyEffectiveRuns(text, nullptr, {{0, 7, redLeft}});
+
+    // A value set to the default makes no difference to the runs.
+    SBTextSetAttribute(text, 1, 2, AttributeID::Color, &red);
+    verifyEffectiveRuns(text, nullptr, {{0, 7, redLeft}});
+    verifyEffectiveRuns(text, &colorID, {{0, 7, {{AttributeID::Color, red}}}});
+
+    // Another value splits them, for every filter which selects it.
+    SBTextSetAttribute(text, 4, 1, AttributeID::Color, &blue);
+    verifyEffectiveRuns(text, nullptr, {{0, 4, redLeft}, {4, 1, blueLeft}, {5, 2, redLeft}});
+
+    const vector<AttributeRun> colorRuns = {
+        {0, 4, {{AttributeID::Color, red}}},
+        {4, 1, {{AttributeID::Color, blue}}},
+        {5, 2, {{AttributeID::Color, red}}}
+    };
+    verifyEffectiveRuns(text, &colorID, colorRuns);
+    verifyEffectiveRuns(text, &colorGroup, colorRuns);
+    verifyEffectiveRuns(text, &paragraphScope, {{0, 7, {{AttributeID::Alignment, left}}}});
+
+    // The point queries report what applies, over the stored range holding the code unit.
+    auto list = SBAttributeListCreate();
+    SBUInteger offset = 0;
+    SBUInteger length = 0;
+
+    auto defaultValue = SBTextGetAttributeAtIndex(text, 0, AttributeID::Color, &offset, &length);
+    assert(*static_cast<const AttributeValue *>(defaultValue) == red);
+    assert(offset == 0 && length == 1);
+    SBTextGetEffectiveAttributes(text, 4, nullptr, list, &offset, &length);
+    assert(offset == 4 && length == 1);
+    assert(SBAttributeListGetCount(list) == 2);
+    auto setValue = SBAttributeListGetValue(list, AttributeID::Color);
+    assert(*static_cast<const AttributeValue *>(setValue) == blue);
+    SBTextGetEffectiveAttributes(text, 0, &colorID, list, nullptr, nullptr);
+    assert(SBAttributeListGetCount(list) == 1);
+
+    // The explicit query leaves out the defaults.
+    SBTextGetExplicitAttributes(text, 0, nullptr, list, &offset, &length);
+    assert(SBAttributeListGetCount(list) == 0);
+    assert(offset == 0 && length == 1);
+    SBTextGetExplicitAttributes(text, 1, nullptr, list, nullptr, nullptr);
+    assert(SBAttributeListGetCount(list) == 1);
+    SBTextGetExplicitAttributes(text, 1, &paragraphScope, list, nullptr, nullptr);
+    assert(SBAttributeListGetCount(list) == 0);
+
+    // A run of one code unit reports what applies at it.
+    assert(SBTextGetRunInfo(text, 0, 1, 0, nullptr, nullptr, nullptr, list) == 1);
+    assert(SBAttributeListGetCount(list) == 2);
+    auto value = SBAttributeListGetValue(list, AttributeID::Color);
+    assert(*static_cast<const AttributeValue *>(value) == red);
+
+    // A removed attribute reverts to its default.
+    SBTextRemoveAttribute(text, 0, 7, AttributeID::Color);
+    verifyEffectiveRuns(text, nullptr, {{0, 7, redLeft}});
+
+    // Inserted code units do not get the defaults as set values.
+    SBTextInsertCodeUnits(text, 0, "xy", 2);
+    SBTextAppendCodeUnits(text, "z", 1);
+    for (SBUInteger index : {0, 9}) {
+        SBTextGetExplicitAttributes(text, index, nullptr, list, nullptr, nullptr);
+        assert(SBAttributeListGetCount(list) == 0);
+    }
+    verifyEffectiveRuns(text, nullptr, {{0, 10, redLeft}});
+
+    SBAttributeListRelease(list);
+    SBTextRelease(text);
+    SBTextConfigRelease(config);
+}
+
+void TextTests::testDefaultParagraphAttributes() {
+    AttributeValue left = "left";
+    AttributeValue right = "right";
+    const SBDefaultAttribute defaults[] = {
+        {AttributeID::Alignment, &left}
+    };
+    auto config = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry, defaults, 1);
+
+    auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    SBTextAppendCodeUnits(text, "abc\ndef\nghi", 11);
+
+    // Paragraphs set to the default run on into those which set nothing.
+    SBTextSetAttribute(text, 5, 1, AttributeID::Alignment, &left);
+    verifyEffectiveRuns(text, nullptr, {{0, 11, {{AttributeID::Alignment, left}}}});
+    assert(SBTextGetRunInfo(text, 0, 11,
+        SBTextRunBoundaryParagraph | SBTextRunBoundaryAttribute,
+        nullptr, nullptr, nullptr, nullptr) == 4);
+
+    SBTextSetAttribute(text, 9, 1, AttributeID::Alignment, &right);
+    verifyEffectiveRuns(text, nullptr, {
+        {0, 8, {{AttributeID::Alignment, left}}},
+        {8, 3, {{AttributeID::Alignment, right}}}
+    });
+
+    // The first of joined paragraphs wins, and the default applies if it sets nothing.
+    SBTextRemoveAttribute(text, 4, 4, AttributeID::Alignment);
+    SBTextDeleteCodeUnits(text, 7, 1);
+
+    auto list = SBAttributeListCreate();
+    for (SBUInteger index : {4, 8}) {
+        SBTextGetExplicitAttributes(text, index, nullptr, list, nullptr, nullptr);
+        assert(SBAttributeListGetCount(list) == 0);
+    }
+    verifyEffectiveRuns(text, nullptr, {{0, 10, {{AttributeID::Alignment, left}}}});
+
+    SBAttributeListRelease(list);
+    SBTextRelease(text);
+    SBTextConfigRelease(config);
+}
+
+void TextTests::testDefaultAttributeConfig() {
+    AttributeValue red = "red";
+    AttributeValue blue = "blue";
+    AttributeValue left = "left";
+
+    // The last value of an ID wins, and an unknown ID is skipped.
+    const SBDefaultAttribute defaults[] = {
+        {AttributeID::Alignment, &left},
+        {AttributeID::Color, &blue},
+        {99, &blue},
+        {AttributeID::Color, &red}
+    };
+    const SBDefaultAttribute otherDefaults[] = {
+        {AttributeID::Color, &blue}
+    };
+    auto config = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry, defaults, 4);
+
+    auto verifyDefaults = [](SBTextRef text, const map<SBAttributeID, AttributeValue> &expected,
+        const SBAttributeFilter *filter = nullptr) {
+        // The list starts with other content.
+        auto list = SBAttributeListCreate();
+        auto other = SBTextCreateMutable(SBStringEncodingUTF8, DefaultTextConfig);
+        SBTextAppendCodeUnits(other, "a", 1);
+        AttributeValue green = "green";
+        SBTextSetAttribute(other, 0, 1, AttributeID::Color, &green);
+        SBTextGetEffectiveAttributes(other, 0, nullptr, list, nullptr, nullptr);
+
+        SBTextGetDefaultAttributes(text, filter, list);
+
+        map<SBAttributeID, AttributeValue> attributes;
+        for (SBUInteger i = 0; i < SBAttributeListGetCount(list); i++) {
+            auto item = reinterpret_cast<const AttributeItem *>(SBAttributeListGetItem(list, i));
+            attributes[item->attributeID] = item->attributeValue;
+        }
+        assert(attributes == expected);
+
+        SBTextRelease(other);
+        SBAttributeListRelease(list);
+    };
+
+    auto text = SBTextCreate("abc", 3, SBStringEncodingUTF8, config);
+    auto emptyText = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    const SBAttributeFilter paragraphScope = {
+        SBAttributeIDNone, SBAttributeGroupNone, SBAttributeScopeParagraph
+    };
+
+    verifyDefaults(text, {{AttributeID::Color, red}, {AttributeID::Alignment, left}});
+    verifyDefaults(text, {{AttributeID::Alignment, left}}, &paragraphScope);
+    verifyDefaults(emptyText, {{AttributeID::Color, red}, {AttributeID::Alignment, left}});
+
+    // A text keeps the defaults it was created with.
+    SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry, otherDefaults, 1);
+    auto newText = SBTextCreate("abc", 3, SBStringEncodingUTF8, config);
+
+    verifyDefaults(text, {{AttributeID::Color, red}, {AttributeID::Alignment, left}});
+    verifyDefaults(newText, {{AttributeID::Color, blue}});
+
+    // Copies have the same defaults.
+    auto copy = SBTextCreateCopy(text);
+    auto mutableCopy = SBTextCreateMutableCopy(text);
+    verifyDefaults(copy, {{AttributeID::Color, red}, {AttributeID::Alignment, left}});
+    verifyDefaults(mutableCopy, {{AttributeID::Color, red}, {AttributeID::Alignment, left}});
+    verifyEquality(text, copy, true);
+    verifyEquality(text, mutableCopy, true);
+
+    // Texts with different defaults are unequal.
+    verifyEquality(text, newText, false);
+    auto plainText = SBTextCreate("abc", 3, SBStringEncodingUTF8, DefaultTextConfig);
+    verifyEquality(text, plainText, false);
+    verifyDefaults(plainText, {});
+
+    // Equal defaults given apart are equal.
+    auto otherConfig = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(otherConfig, DefaultAttributeRegistry, defaults, 4);
+    auto sameText = SBTextCreateMutable(SBStringEncodingUTF8, otherConfig);
+    SBTextAppendCodeUnits(sameText, "abc", 3);
+    verifyEquality(text, sameText, true);
+
+    // Setting a value to the default is not the same as not setting it.
+    SBTextSetAttribute(sameText, 0, 3, AttributeID::Color, &red);
+    verifyEquality(text, sameText, false);
+    SBTextRemoveAttribute(sameText, 0, 3, AttributeID::Color);
+    verifyEquality(text, sameText, true);
+
+    // There are no defaults without any, without a known one, or without a registry.
+    const SBDefaultAttribute unknown[] = {
+        {99, &red}
+    };
+    const pair<SBAttributeRegistryRef, pair<const SBDefaultAttribute *, SBUInteger>> none[] = {
+        {DefaultAttributeRegistry, {nullptr, 0}},
+        {DefaultAttributeRegistry, {unknown, 1}},
+        {nullptr, {defaults, 4}}
+    };
+
+    for (auto &entry : none) {
+        assert(SBTextConfigSetAttributeRegistry(otherConfig, entry.first, entry.second.first,
+            entry.second.second));
+        auto bareText = SBTextCreate("abc", 3, SBStringEncodingUTF8, otherConfig);
+        verifyDefaults(bareText, {});
+        assert(SBTextGetAttributeAtIndex(bareText, 0, AttributeID::Color, nullptr, nullptr)
+            == nullptr);
+        if (entry.first) {
+            verifyEquality(bareText, plainText, true);
+        }
+        SBTextRelease(bareText);
+    }
+
+    SBTextRelease(sameText);
+    SBTextRelease(plainText);
+    SBTextRelease(mutableCopy);
+    SBTextRelease(copy);
+    SBTextRelease(newText);
+    SBTextRelease(emptyText);
+    SBTextRelease(text);
+    SBTextConfigRelease(otherConfig);
+    SBTextConfigRelease(config);
+}
+
+void TextTests::testDefaultAttributeValues() {
+    struct CountedValue {
+        const char *name;
+        int retainCount;
+        int releaseCount;
+    };
+    using CountedValueRef = CountedValue *;
+
+    auto equal = [](const void *first, const void *second) -> SBBoolean {
+        return strcmp((*static_cast<const CountedValueRef *>(first))->name,
+            (*static_cast<const CountedValueRef *>(second))->name) == 0;
+    };
+    auto retain = [](const void *value) -> const void * {
+        (*static_cast<const CountedValueRef *>(value))->retainCount++;
+        return value;
+    };
+    auto release = [](const void *value) {
+        (*static_cast<const CountedValueRef *>(value))->releaseCount++;
+    };
+
+    const SBAttributeInfo infos[] = {
+        {AttributeName::Color, 1, SBAttributeScopeCharacter}
+    };
+    SBAttributeValueProtocol protocol = { equal, retain, release };
+    auto registry = SBAttributeRegistryCreate(infos, 1, sizeof(CountedValueRef), &protocol);
+    auto colorID = SBAttributeRegistryGetAttributeID(registry, AttributeName::Color);
+
+    CountedValue defaultRed = { "red", 0, 0 };
+    CountedValue setRed = { "red", 0, 0 };
+    CountedValueRef defaultRedRef = &defaultRed;
+    CountedValueRef setRedRef = &setRed;
+
+    const SBDefaultAttribute defaults[] = {
+        {colorID, &defaultRedRef},
+        {colorID, &defaultRedRef}
+    };
+    auto config = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(config, registry, defaults, 2);
+
+    auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    SBTextAppendCodeUnits(text, "abcdef", 6);
+    SBTextSetAttribute(text, 2, 2, colorID, &setRedRef);
+    auto copy = SBTextCreateCopy(text);
+    SBTextConfigSetAttributeRegistry(config, registry, defaults, 1);
+
+    // Values which the protocol finds equal make one run, with the value at its start.
+    auto list = SBAttributeListCreate();
+
+    for (SBUInteger index : {0, 2}) {
+        assert(SBTextGetRunInfo(copy, index, 6, SBTextRunBoundaryAttribute,
+            nullptr, nullptr, nullptr, list) == 6 - index);
+        auto value = SBAttributeListGetValue(list, colorID);
+        assert(*static_cast<const CountedValueRef *>(value)
+            == (index == 0 ? defaultRedRef : setRedRef));
+    }
+
+    SBTextGetDefaultAttributes(copy, nullptr, list);
+    assert(SBAttributeListGetCount(list) == 1);
+
+    SBAttributeListRelease(list);
+    SBTextRelease(copy);
+    SBTextRelease(text);
+    SBTextConfigRelease(config);
+    SBAttributeRegistryRelease(registry);
+
+    // Every reference which was taken is dropped.
+    assert(defaultRed.retainCount > 0 && defaultRed.retainCount == defaultRed.releaseCount);
+    assert(setRed.retainCount > 0 && setRed.retainCount == setRed.releaseCount);
 }
 
 #ifdef STANDALONE_TESTING

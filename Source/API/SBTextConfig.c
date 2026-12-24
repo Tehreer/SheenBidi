@@ -20,8 +20,10 @@
 
 #include <stddef.h>
 
+#include <API/SBAttributeList.h>
 #include <API/SBAttributeRegistry.h>
 #include <Core/Object.h>
+#include <Text/AttributeDictionary.h>
 
 #include "SBTextConfig.h"
 
@@ -32,6 +34,44 @@ static void FinalizeTextConfig(ObjectRef object)
     if (config->attributeRegistry) {
         SBAttributeRegistryRelease(config->attributeRegistry);
     }
+    if (config->defaultAttributes) {
+        SBAttributeListRelease(config->defaultAttributes);
+    }
+}
+
+/**
+ * Creates the list of the default values of a registry's attributes, returning `NULL` on failure.
+ */
+static SBAttributeListRef CreateDefaultAttributes(SBAttributeRegistryRef attributeRegistry,
+    const SBDefaultAttribute *defaultAttributes, SBUInteger defaultAttributeCount)
+{
+    SBAttributeListRef attributeList = SBAttributeListCreateWithRegistry(attributeRegistry);
+
+    /* Make room for all of them at once, so that adding them cannot fail */
+    if (attributeList && !SBAttributeListReserve(attributeList, defaultAttributeCount)) {
+        SBAttributeListRelease(attributeList);
+        attributeList = NULL;
+    }
+
+    if (attributeList) {
+        AttributeDictionary attributeDictionary;
+        SBUInteger defaultIndex;
+
+        AttributeDictionaryInitializeWithList(&attributeDictionary, attributeList);
+
+        for (defaultIndex = 0; defaultIndex < defaultAttributeCount; defaultIndex++) {
+            const SBDefaultAttribute *defaultAttribute = &defaultAttributes[defaultIndex];
+            SBAttributeID attributeID = defaultAttribute->attributeID;
+
+            if (SBAttributeRegistryGetInfoReference(attributeRegistry, attributeID)) {
+                AttributeDictionaryPut(&attributeDictionary, attributeID, defaultAttribute->value);
+            }
+        }
+
+        AttributeDictionaryFinalize(&attributeDictionary);
+    }
+
+    return attributeList;
 }
 
 SBTextConfigRef SBTextConfigCreate(void)
@@ -44,6 +84,7 @@ SBTextConfigRef SBTextConfigCreate(void)
 
     if (config) {
         config->attributeRegistry = NULL;
+        config->defaultAttributes = NULL;
         config->baseLevel = SBLevelDefaultLTR;
         SBTextConfigSetParagraphUserInfoProtocol(config, NULL, NULL);
     }
@@ -51,18 +92,42 @@ SBTextConfigRef SBTextConfigCreate(void)
     return config;
 }
 
-void SBTextConfigSetAttributeRegistry(SBTextConfigRef config,
-    SBAttributeRegistryRef attributeRegistry)
+SBBoolean SBTextConfigSetAttributeRegistry(SBTextConfigRef config,
+    SBAttributeRegistryRef attributeRegistry, const SBDefaultAttribute *defaultAttributes,
+    SBUInteger defaultAttributeCount)
 {
-    /* Retain the new registry before releasing the previous one, as both may be the same */
-    if (attributeRegistry) {
-        SBAttributeRegistryRetain(attributeRegistry);
-    }
-    if (config->attributeRegistry) {
-        SBAttributeRegistryRelease(config->attributeRegistry);
+    SBAttributeListRef attributeList = NULL;
+    SBBoolean isSet = SBTrue;
+
+    if (attributeRegistry && defaultAttributeCount > 0) {
+        attributeList = CreateDefaultAttributes(attributeRegistry, defaultAttributes,
+            defaultAttributeCount);
+        isSet = (attributeList != NULL);
+
+        /* A list is kept only if it has a default, as equality relies on it */
+        if (attributeList && SBAttributeListSize(attributeList) == 0) {
+            SBAttributeListRelease(attributeList);
+            attributeList = NULL;
+        }
     }
 
-    config->attributeRegistry = attributeRegistry;
+    if (isSet) {
+        /* Retain the new registry before releasing the previous one, as both may be the same */
+        if (attributeRegistry) {
+            SBAttributeRegistryRetain(attributeRegistry);
+        }
+        if (config->attributeRegistry) {
+            SBAttributeRegistryRelease(config->attributeRegistry);
+        }
+        if (config->defaultAttributes) {
+            SBAttributeListRelease(config->defaultAttributes);
+        }
+
+        config->attributeRegistry = attributeRegistry;
+        config->defaultAttributes = attributeList;
+    }
+
+    return isSet;
 }
 
 void SBTextConfigSetBaseLevel(SBTextConfigRef config, SBLevel baseLevel)

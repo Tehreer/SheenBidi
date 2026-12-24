@@ -68,6 +68,10 @@ private:
     void testEqualityOfAttributes();
     void testEqualityValueProtocol();
     void testEqualityState();
+    void testDefaultAttributeRuns();
+    void testDefaultParagraphAttributes();
+    void testDefaultAttributeConfig();
+    void testDefaultAttributeValues();
 };
 
 }

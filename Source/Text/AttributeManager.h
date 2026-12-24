@@ -22,6 +22,7 @@
 #if SB_TEXT_API_SUPPORTED
 
 #include <SheenBidi/SBAttributeInfo.h>
+#include <SheenBidi/SBAttributeList.h>
 #include <SheenBidi/SBAttributeRegistry.h>
 
 #include <Core/List.h>
@@ -43,15 +44,18 @@ typedef struct _AttributeEntry {
 typedef struct _AttributeManager {
     TextAnalysisRef analysis;
     SBAttributeRegistryRef _registry;
+    SBAttributeListRef defaultAttributes;   /**< Never edited; `NULL` without defaults. */
     SBUInteger _stringLength;
     LIST(AttributeEntry) _entries;
 } AttributeManager, *AttributeManagerRef;
 
 /**
  * Initializes a manager for an empty text. Without a registry, every operation does nothing.
+ * `defaultList` holds the values that attributes have where they are not set. It MUST belong to
+ * the registry, is retained, and can be `NULL`.
  */
 SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager, TextAnalysisRef analysis,
-    SBAttributeRegistryRef registry);
+    SBAttributeRegistryRef registry, SBAttributeListRef defaultList);
 
 /**
  * Finalizes a manager, releasing all attribute values.
@@ -65,8 +69,8 @@ SB_INTERNAL void AttributeManagerCopyAttributes(AttributeManagerRef manager,
     const AttributeManager *sourceManager);
 
 /**
- * Checks whether every code unit has equal attributes in two managers, which MUST have the same
- * registry and, if they have one, the same length.
+ * Checks whether two managers have equal defaults, and every code unit has equal attributes set in
+ * them. They MUST have the same registry and, if they have one, the same length.
  */
 SB_INTERNAL SBBoolean AttributeManagerIsEqual(const AttributeManager *manager,
     const AttributeManager *otherManager);
@@ -114,7 +118,8 @@ SB_INTERNAL void AttributeManagerRemoveAttribute(AttributeManagerRef manager, SB
 
 /**
  * Moves `runStart` to the end of the run over which the attributes matching a filter stay the same,
- * stopping at `rangeEnd`, and puts them in `output`. Returns `SBFalse` if no run is left.
+ * stopping at `rangeEnd`, and puts them in `output`. An attribute that is not set has its default
+ * value. Returns `SBFalse` if no run is left.
  */
 SB_INTERNAL SBBoolean AttributeManagerGetOnwardRun(AttributeManagerRef manager,
     SBUInteger *runStart, SBUInteger rangeEnd, const SBAttributeFilter *filter,

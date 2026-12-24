@@ -82,6 +82,15 @@ SB_INTERNAL void AttributeDictionaryFilter(const AttributeDictionary *dictionary
     const SBAttributeFilter *filter, AttributeDictionaryRef filteredDictionary);
 
 /**
+ * Replaces the attributes of `filteredDictionary` with the matching ones of a dictionary, and the
+ * matching defaults of the attributes that the dictionary does not have. The defaults MUST belong
+ * to the registry of the dictionary, and can be `NULL`.
+ */
+SB_INTERNAL void AttributeDictionaryFilterWithDefaults(const AttributeDictionary *dictionary,
+    const SBAttributeFilter *filter, SBAttributeListRef defaultList,
+    AttributeDictionaryRef filteredDictionary);
+
+/**
  * Returns the value of an attribute, or `NULL` if the dictionary does not have it.
  */
 SB_INTERNAL const void *AttributeDictionaryFindValue(const AttributeDictionary *dictionary,
@@ -89,10 +98,12 @@ SB_INTERNAL const void *AttributeDictionaryFindValue(const AttributeDictionary *
 
 /**
  * Checks whether two dictionaries have equal attributes matching a filter, which selects all of
- * them if it is `NULL`.
+ * them if it is `NULL`. An attribute that only one of them has matches if its value equals the one
+ * in `defaultList`, which can be `NULL`.
  */
 SB_INTERNAL SBBoolean AttributeDictionaryMatchAll(const AttributeDictionary *dictionary,
-    const SBAttributeFilter *filter, const AttributeDictionary *otherDictionary);
+    const SBAttributeFilter *filter, const AttributeDictionary *otherDictionary,
+    SBAttributeListRef defaultList);
 
 /**
  * Removes an attribute if the dictionary has it.

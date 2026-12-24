@@ -147,7 +147,7 @@ static void JoinEqualEntries(AttributeManagerRef manager, SBUInteger startIndex,
         attributes = &attributeEntry->attributes;
         previousAttributes = &previousEntry->attributes;
 
-        if (AttributeDictionaryMatchAll(attributes, NULL, previousAttributes)) {
+        if (AttributeDictionaryMatchAll(attributes, NULL, previousAttributes, NULL)) {
             RemoveEntries(manager, entryIndex, 1);
         }
 
@@ -249,7 +249,7 @@ static void UnifyParagraphAttributes(AttributeManagerRef manager, SBUInteger mer
             const AttributeDictionary *precedingAttributes = &precedingEntry->attributes;
             const AttributeDictionary *followingAttributes = &followingEntry->attributes;
             SBBoolean isMatching = AttributeDictionaryMatchAll(precedingAttributes, &filter,
-                followingAttributes);
+                followingAttributes, NULL);
 
             if (!isMatching) {
                 ApplyFirstParagraphAttributes(manager, mergePoint, &filter);
@@ -358,6 +358,7 @@ static void ShrinkToParagraphs(AttributeManagerRef manager, SBUInteger *startInd
 static AttributeEntry *MoveToRunEnd(AttributeManagerRef manager, SBUInteger *runStart,
     SBUInteger rangeEnd, const SBAttributeFilter *filter)
 {
+    SBAttributeListRef defaultList = manager->defaultAttributes;
     SBUInteger entryIndex;
     AttributeEntry *firstEntry;
     const AttributeDictionary *runAttributes;
@@ -371,7 +372,8 @@ static AttributeEntry *MoveToRunEnd(AttributeManagerRef manager, SBUInteger *run
         entryIndex += 1;
         nextEntry = GetEntry(manager, entryIndex);
 
-        if (!AttributeDictionaryMatchAll(runAttributes, filter, &nextEntry->attributes)) {
+        if (!AttributeDictionaryMatchAll(runAttributes, filter, &nextEntry->attributes,
+                defaultList)) {
             break;
         }
 
@@ -385,16 +387,47 @@ static AttributeEntry *MoveToRunEnd(AttributeManagerRef manager, SBUInteger *run
     return firstEntry;
 }
 
+/* Checks whether two managers of the same registry have equal defaults */
+static SBBoolean HasEqualDefaults(const AttributeManager *manager,
+    const AttributeManager *otherManager)
+{
+    SBAttributeListRef defaultList = manager->defaultAttributes;
+    SBAttributeListRef otherDefaultList = otherManager->defaultAttributes;
+    SBBoolean isEqual = (defaultList == otherDefaultList);
+
+    /* A list is never empty, so it cannot equal a missing one */
+    if (!isEqual && defaultList && otherDefaultList) {
+        AttributeDictionary defaultDictionary;
+        AttributeDictionary otherDefaultDictionary;
+
+        AttributeDictionaryInitializeWithList(&defaultDictionary, defaultList);
+        AttributeDictionaryInitializeWithList(&otherDefaultDictionary, otherDefaultList);
+
+        isEqual = AttributeDictionaryMatchAll(&defaultDictionary, NULL, &otherDefaultDictionary,
+            NULL);
+
+        AttributeDictionaryFinalize(&defaultDictionary);
+        AttributeDictionaryFinalize(&otherDefaultDictionary);
+    }
+
+    return isEqual;
+}
+
 /* =========================================================================
  * Attribute Manager Implementation
  * ========================================================================= */
 
 SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager, TextAnalysisRef analysis,
-    SBAttributeRegistryRef registry)
+    SBAttributeRegistryRef registry, SBAttributeListRef defaultList)
 {
     manager->analysis = analysis;
     manager->_registry = registry;
+    manager->defaultAttributes = NULL;
     manager->_stringLength = 0;
+
+    if (defaultList) {
+        manager->defaultAttributes = SBAttributeListRetain(defaultList);
+    }
 
     if (registry) {
         ListInitialize(&manager->_entries, sizeof(AttributeEntry));
@@ -404,6 +437,9 @@ SB_INTERNAL void AttributeManagerInitialize(AttributeManagerRef manager, TextAna
 
 SB_INTERNAL void AttributeManagerFinalize(AttributeManagerRef manager)
 {
+    if (manager->defaultAttributes) {
+        SBAttributeListRelease(manager->defaultAttributes);
+    }
     if (manager->_registry) {
         RemoveEntries(manager, 0, manager->_entries.count);
         ListFinalize(&manager->_entries);
@@ -446,14 +482,19 @@ SB_INTERNAL SBBoolean AttributeManagerIsEqual(const AttributeManager *manager,
         SBAssert(manager->_stringLength == otherManager->_stringLength);
 
         /* Equal neighbors are always joined, so equal attributes make the same entries */
-        isEqual = (entryCount == otherManager->_entries.count);
+        isEqual = (entryCount == otherManager->_entries.count
+            && HasEqualDefaults(manager, otherManager));
 
         for (entryIndex = 0; isEqual && entryIndex < entryCount; entryIndex++) {
-            const AttributeEntry *entry = GetEntry(manager, entryIndex);
-            const AttributeEntry *otherEntry = GetEntry(otherManager, entryIndex);
+            const AttributeEntry *attributeEntry;
+            const AttributeEntry *otherAttributeEntry;
 
-            isEqual = (entry->index == otherEntry->index
-                && AttributeDictionaryMatchAll(&entry->attributes, NULL, &otherEntry->attributes));
+            attributeEntry = GetEntry(manager, entryIndex);
+            otherAttributeEntry = GetEntry(otherManager, entryIndex);
+
+            isEqual = (attributeEntry->index == otherAttributeEntry->index
+                && AttributeDictionaryMatchAll(&attributeEntry->attributes, NULL,
+                    &otherAttributeEntry->attributes, NULL));
         }
     }
 
@@ -606,7 +647,8 @@ SB_INTERNAL SBBoolean AttributeManagerGetOnwardRun(AttributeManagerRef manager,
         AttributeEntry *runEntry = MoveToRunEnd(manager, runStart, rangeEnd, filter);
 
         if (runAttributes) {
-            AttributeDictionaryFilter(&runEntry->attributes, filter, runAttributes);
+            AttributeDictionaryFilterWithDefaults(&runEntry->attributes, filter,
+                manager->defaultAttributes, runAttributes);
         }
     } else if (runAttributes) {
         AttributeDictionaryClear(runAttributes);

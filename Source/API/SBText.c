@@ -53,14 +53,14 @@ static TextParagraphRef GetCodeUnitParagraph(SBTextRef text, SBUInteger codeUnit
 /**
  * Reports a range through optional out-parameters, as an offset and a length.
  */
-static void SetEffectiveRange(SBUInteger startIndex, SBUInteger endIndex,
-    SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
+static void SetReportedRange(SBUInteger startIndex, SBUInteger endIndex, SBUInteger *rangeOffset,
+    SBUInteger *rangeLength)
 {
-    if (effectiveOffset) {
-        *effectiveOffset = startIndex;
+    if (rangeOffset) {
+        *rangeOffset = startIndex;
     }
-    if (effectiveLength) {
-        *effectiveLength = endIndex - startIndex;
+    if (rangeLength) {
+        *rangeLength = endIndex - startIndex;
     }
 }
 
@@ -297,9 +297,47 @@ static SBBoolean IsEditRangeValid(SBTextRef text, SBUInteger offset, SBUInteger 
     return (offset <= endIndex && endIndex <= text->buffer.codeUnits.count);
 }
 
+/**
+ * Fills a list with the attributes of a code unit, along with the defaults of those that are not
+ * set if `defaultList` is given, and reports the range of the stored entry holding it.
+ */
+static void GetCodeUnitAttributes(SBTextRef text, SBUInteger index,
+    const SBAttributeFilter *attributeFilter, SBAttributeListRef defaultList,
+    SBAttributeListRef attributeList, SBUInteger *rangeOffset, SBUInteger *rangeLength)
+{
+    SBAttributeRegistryRef registry = text->attributeRegistry;
+    SBUInteger startIndex = 0;
+    SBUInteger endIndex = text->buffer.codeUnits.count;
+
+    /* The index MUST be valid and the filter MUST NOT combine an attribute ID with a group. */
+    SBAssert(index < text->buffer.codeUnits.count && SBAttributeFilterIsValid(attributeFilter));
+
+    if (registry) {
+        AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
+        AttributeDictionary attributeDictionary;
+        AttributeEntry *attributeEntry;
+
+        /* Bind the list to the registry of the text, then fill it through a dictionary */
+        SBAttributeListBindRegistry(attributeList, registry);
+        AttributeDictionaryInitializeWithList(&attributeDictionary, attributeList);
+
+        /* The attributes stay the same over the stored entry holding the code unit */
+        attributeEntry = AttributeManagerFindEntry(manager, index, NULL, &endIndex);
+        startIndex = attributeEntry->index;
+        AttributeDictionaryFilterWithDefaults(&attributeEntry->attributes, attributeFilter,
+            defaultList, &attributeDictionary);
+
+        AttributeDictionaryFinalize(&attributeDictionary);
+    } else {
+        SBAttributeListClear(attributeList);
+    }
+
+    SetReportedRange(startIndex, endIndex, rangeOffset, rangeLength);
+}
+
 SB_INTERNAL SBMutableTextRef SBTextCreateMutableWithParameters(SBStringEncoding encoding,
-    SBAttributeRegistryRef attributeRegistry, SBLevel baseLevel,
-    const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext)
+    SBAttributeRegistryRef attributeRegistry, SBAttributeListRef defaultAttributes,
+    SBLevel baseLevel, const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext)
 {
     const SBUInteger size = sizeof(SBText);
     void *pointer = NULL;
@@ -319,7 +357,8 @@ SB_INTERNAL SBMutableTextRef SBTextCreateMutableWithParameters(SBStringEncoding 
         TextBufferInitialize(&text->buffer, encoding);
         BidiTypesBufferInitialize(&text->bidiTypes);
         TextAnalysisInitialize(&text->analysis, text, baseLevel, userInfoProtocol, userInfoContext);
-        AttributeManagerInitialize(&text->attributeManager, &text->analysis, attributeRegistry);
+        AttributeManagerInitialize(&text->attributeManager, &text->analysis, attributeRegistry,
+            defaultAttributes);
     }
 
     return text;
@@ -571,7 +610,7 @@ SBScript SBTextGetScriptAtIndex(SBTextRef text, SBUInteger index)
 }
 
 const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index, SBAttributeID attributeID,
-    SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
+    SBUInteger *rangeOffset, SBUInteger *rangeLength)
 {
     SBUInteger startIndex = 0;
     SBUInteger endIndex = text->buffer.codeUnits.count;
@@ -588,44 +627,60 @@ const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index, SBAttrib
         attributeEntry = AttributeManagerFindEntry(manager, index, NULL, &endIndex);
         startIndex = attributeEntry->index;
         attributeValue = AttributeDictionaryFindValue(&attributeEntry->attributes, attributeID);
+
+        if (!attributeValue && manager->defaultAttributes) {
+            attributeValue = SBAttributeListGetValue(manager->defaultAttributes, attributeID);
+        }
     }
 
-    SetEffectiveRange(startIndex, endIndex, effectiveOffset, effectiveLength);
+    SetReportedRange(startIndex, endIndex, rangeOffset, rangeLength);
 
     return attributeValue;
 }
 
-void SBTextGetAttributes(SBTextRef text, SBUInteger index, const SBAttributeFilter *attributeFilter,
-    SBAttributeListRef attributeList, SBUInteger *effectiveOffset, SBUInteger *effectiveLength)
+void SBTextGetEffectiveAttributes(SBTextRef text, SBUInteger index,
+    const SBAttributeFilter *attributeFilter, SBAttributeListRef attributeList,
+    SBUInteger *rangeOffset, SBUInteger *rangeLength)
+{
+    GetCodeUnitAttributes(text, index, attributeFilter, text->attributeManager.defaultAttributes,
+        attributeList, rangeOffset, rangeLength);
+}
+
+void SBTextGetExplicitAttributes(SBTextRef text, SBUInteger index,
+    const SBAttributeFilter *attributeFilter, SBAttributeListRef attributeList,
+    SBUInteger *rangeOffset, SBUInteger *rangeLength)
+{
+    GetCodeUnitAttributes(text, index, attributeFilter, NULL, attributeList, rangeOffset,
+        rangeLength);
+}
+
+void SBTextGetDefaultAttributes(SBTextRef text, const SBAttributeFilter *attributeFilter,
+    SBAttributeListRef attributeList)
 {
     SBAttributeRegistryRef registry = text->attributeRegistry;
-    SBUInteger startIndex = 0;
-    SBUInteger endIndex = text->buffer.codeUnits.count;
+    SBAttributeListRef defaultList = text->attributeManager.defaultAttributes;
 
-    /* The index MUST be valid and the filter MUST NOT combine an attribute ID with a group. */
-    SBAssert(index < text->buffer.codeUnits.count && SBAttributeFilterIsValid(attributeFilter));
+    /* The filter MUST NOT combine an attribute ID with a group. */
+    SBAssert(SBAttributeFilterIsValid(attributeFilter));
 
     if (registry) {
-        AttributeManagerRef manager = (AttributeManagerRef)&text->attributeManager;
-        AttributeDictionary attributeDictionary;
-        AttributeEntry *attributeEntry;
-
-        /* Bind the list to the registry of the text, then fill it through a dictionary */
         SBAttributeListBindRegistry(attributeList, registry);
+    }
+
+    if (defaultList) {
+        AttributeDictionary defaultDictionary;
+        AttributeDictionary attributeDictionary;
+
+        AttributeDictionaryInitializeWithList(&defaultDictionary, defaultList);
         AttributeDictionaryInitializeWithList(&attributeDictionary, attributeList);
 
-        /* The attributes stay the same over the stored entry holding the code unit */
-        attributeEntry = AttributeManagerFindEntry(manager, index, NULL, &endIndex);
-        startIndex = attributeEntry->index;
-        AttributeDictionaryFilter(&attributeEntry->attributes, attributeFilter,
-            &attributeDictionary);
+        AttributeDictionaryFilter(&defaultDictionary, attributeFilter, &attributeDictionary);
 
+        AttributeDictionaryFinalize(&defaultDictionary);
         AttributeDictionaryFinalize(&attributeDictionary);
     } else {
         SBAttributeListClear(attributeList);
     }
-
-    SetEffectiveRange(startIndex, endIndex, effectiveOffset, effectiveLength);
 }
 
 void SBTextEnumerateVisualRuns(SBTextRef text, SBUInteger lineOffset, SBUInteger lineLength,
@@ -658,12 +713,12 @@ SBMutableTextRef SBTextCreateMutable(SBStringEncoding encoding, SBTextConfigRef 
 
     if (config) {
         text = SBTextCreateMutableWithParameters(encoding, config->attributeRegistry,
-            config->baseLevel, &config->userInfoProtocol, config->userInfoContext);
+            config->defaultAttributes, config->baseLevel, &config->userInfoProtocol,
+            config->userInfoContext);
     } else {
-        text = SBTextCreateMutableWithParameters(encoding, NULL, SBLevelDefaultLTR, NULL, NULL);
+        text = SBTextCreateMutableWithParameters(encoding, NULL, NULL, SBLevelDefaultLTR, NULL,
+            NULL);
     }
-
-    /* TODO: Apply default attributes */
 
     return text;
 }
@@ -674,7 +729,8 @@ SBMutableTextRef SBTextCreateMutableCopy(SBTextRef text)
     SBMutableTextRef textCopy;
 
     textCopy = SBTextCreateMutableWithParameters(text->buffer.encoding, text->attributeRegistry,
-        analysis->baseLevel, &analysis->userInfoProtocol, analysis->userInfoContext);
+        text->attributeManager.defaultAttributes, analysis->baseLevel, &analysis->userInfoProtocol,
+        analysis->userInfoContext);
 
     if (textCopy) {
         TextBufferCopyCodeUnits(&textCopy->buffer, &text->buffer);

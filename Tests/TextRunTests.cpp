@@ -107,7 +107,7 @@ SBMutableTextRef createText(const String &string, SBStringEncoding encoding,
     if (withRegistry) {
         auto registry = SBAttributeRegistryCreate(TestAttributes.data(), TestAttributes.size(),
             sizeof(AttributeValue), nullptr);
-        SBTextConfigSetAttributeRegistry(config, registry);
+        SBTextConfigSetAttributeRegistry(config, registry, nullptr, 0);
         SBAttributeRegistryRelease(registry);
     }
 
@@ -661,7 +661,7 @@ void TextRunTests::testAttributeRuns() {
         == vector<pair<SBUInteger, SBUInteger>>{{0, 6}}));
 
     auto attributes = SBAttributeListCreate();
-    SBTextGetAttributes(text, 0, &groupFilter, attributes, nullptr, nullptr);
+    SBTextGetEffectiveAttributes(text, 0, &groupFilter, attributes, nullptr, nullptr);
     assert(SBAttributeListGetCount(attributes) == 0);
     SBAttributeListRelease(attributes);
 
@@ -670,20 +670,20 @@ void TextRunTests::testAttributeRuns() {
         == vector<pair<SBUInteger, SBUInteger>>{{0, 6}}));
 
     // The single attribute getter reads in place, and reports the range of the stored value.
-    SBUInteger effectiveOffset = SBUInteger(-1);
-    SBUInteger effectiveLength = 0;
-    auto value = SBTextGetAttributeAtIndex(text, 4, typeface, &effectiveOffset, &effectiveLength);
+    SBUInteger rangeOffset = SBUInteger(-1);
+    SBUInteger rangeLength = 0;
+    auto value = SBTextGetAttributeAtIndex(text, 4, typeface, &rangeOffset, &rangeLength);
     assert(value != nullptr);
     assert(*static_cast<const AttributeValue *>(value) == Typeface::SansSerif);
-    assert(effectiveOffset == 3 && effectiveLength == 3);
+    assert(rangeOffset == 3 && rangeLength == 3);
 
     // An attribute that is not set has no value over the range.
     auto color = SBAttributeRegistryGetAttributeID(registry, AttributeName::Color);
-    effectiveOffset = SBUInteger(-1);
-    effectiveLength = 0;
-    value = SBTextGetAttributeAtIndex(text, 1, color, &effectiveOffset, &effectiveLength);
+    rangeOffset = SBUInteger(-1);
+    rangeLength = 0;
+    value = SBTextGetAttributeAtIndex(text, 1, color, &rangeOffset, &rangeLength);
     assert(value == nullptr);
-    assert(effectiveOffset == 0 && effectiveLength == 3);
+    assert(rangeOffset == 0 && rangeLength == 3);
 
     SBTextRelease(text);
 }

@@ -50,8 +50,8 @@ typedef struct _SBText {
  * Creates a mutable text object with explicit parameters.
  */
 SB_INTERNAL SBMutableTextRef SBTextCreateMutableWithParameters(SBStringEncoding encoding,
-    SBAttributeRegistryRef attributeRegistry, SBLevel baseLevel,
-    const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext);
+    SBAttributeRegistryRef attributeRegistry, SBAttributeListRef defaultAttributes,
+    SBLevel baseLevel, const SBParagraphUserInfoProtocol *userInfoProtocol, void *userInfoContext);
 
 #endif
 

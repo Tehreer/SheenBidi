@@ -306,7 +306,7 @@ static bool verifyAttribute(AttributeManagerRef manager, size_t index,
 
 static SBMutableTextRef SBTextCreateWithRegistry(SBAttributeRegistryRef registry) {
     auto config = SBTextConfigCreate();
-    SBTextConfigSetAttributeRegistry(config, registry);
+    SBTextConfigSetAttributeRegistry(config, registry, nullptr, 0);
 
     auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
 

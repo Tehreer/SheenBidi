@@ -69,6 +69,21 @@ static SBUInteger FindSelectedItem(SBAttributeListRef attributeList, SBUInteger 
     return itemIndex;
 }
 
+/* Returns the ID of an item, or the largest ID past the end, so that it sorts after every item */
+static SBAttributeID GetItemID(SBAttributeListRef attributeList, SBUInteger itemIndex,
+    SBUInteger itemCount)
+{
+    SBAttributeID attributeID = (SBAttributeID)(-1);
+
+    if (itemIndex < itemCount) {
+        const SBAttributeItem *attributeItem = SBAttributeListGetAt(attributeList, itemIndex);
+
+        attributeID = attributeItem->attributeID;
+    }
+
+    return attributeID;
+}
+
 static void AppendItem(SBAttributeListRef attributeList, const SBAttributeItem *attributeItem)
 {
     SBUInteger itemCount = SBAttributeListSize(attributeList);
@@ -79,28 +94,44 @@ static void AppendItem(SBAttributeListRef attributeList, const SBAttributeItem *
     SBAttributeListInsertItem(attributeList, itemCount, attributeItem->attributeID, attributeValue);
 }
 
+/* Checks whether two items of the same attribute have equal values */
 static SBBoolean IsItemEqual(SBAttributeListRef attributeList, SBUInteger itemIndex,
     SBAttributeListRef otherAttributeList, SBUInteger otherItemIndex)
 {
-    SBBoolean isEqual = SBFalse;
     const SBAttributeItem *attributeItem = SBAttributeListGetAt(attributeList, itemIndex);
-    const SBAttributeItem *otherAttributeItem;
+    const SBAttributeItem *otherAttributeItem = SBAttributeListGetAt(otherAttributeList,
+        otherItemIndex);
+    const void *attributeValue;
+    const void *otherAttributeValue;
 
-    otherAttributeItem = SBAttributeListGetAt(otherAttributeList, otherItemIndex);
+    attributeValue = SBAttributeItemGetValuePtr(attributeItem);
+    otherAttributeValue = SBAttributeItemGetValuePtr(otherAttributeItem);
 
-    if (attributeItem->attributeID == otherAttributeItem->attributeID) {
-        SBAttributeRegistryRef registry = attributeList->registry;
+    return SBAttributeRegistryIsEqualAttribute(attributeList->registry, attributeValue,
+        otherAttributeValue);
+}
+
+/* Checks whether an item has the value that is the default of its attribute */
+static SBBoolean IsItemDefault(SBAttributeListRef attributeList, SBUInteger itemIndex,
+    SBAttributeListRef defaultList)
+{
+    SBBoolean isDefault = SBFalse;
+
+    if (defaultList) {
+        const SBAttributeItem *attributeItem = SBAttributeListGetAt(attributeList, itemIndex);
         const void *attributeValue;
-        const void *otherAttributeValue;
+        const void *defaultValue;
 
         attributeValue = SBAttributeItemGetValuePtr(attributeItem);
-        otherAttributeValue = SBAttributeItemGetValuePtr(otherAttributeItem);
+        defaultValue = SBAttributeListGetValue(defaultList, attributeItem->attributeID);
 
-        isEqual = SBAttributeRegistryIsEqualAttribute(registry, attributeValue,
-            otherAttributeValue);
+        if (defaultValue) {
+            isDefault = SBAttributeRegistryIsEqualAttribute(attributeList->registry, attributeValue,
+                defaultValue);
+        }
     }
 
-    return isEqual;
+    return isDefault;
 }
 
 SB_INTERNAL void AttributeDictionaryInitialize(AttributeDictionaryRef dictionary,
@@ -167,21 +198,47 @@ SB_INTERNAL void AttributeDictionaryMerge(AttributeDictionaryRef dictionary,
 SB_INTERNAL void AttributeDictionaryFilter(const AttributeDictionary *dictionary,
     const SBAttributeFilter *filter, AttributeDictionaryRef filteredDictionary)
 {
-    SBAttributeListRef attributeList = dictionary->_list;
-    SBUInteger itemCount;
-    SBUInteger itemIndex;
+    AttributeDictionaryFilterWithDefaults(dictionary, filter, NULL, filteredDictionary);
+}
 
-    SBAttributeListClear(filteredDictionary->_list);
+SB_INTERNAL void AttributeDictionaryFilterWithDefaults(const AttributeDictionary *dictionary,
+    const SBAttributeFilter *filter, SBAttributeListRef defaultList,
+    AttributeDictionaryRef filteredDictionary)
+{
+    SBAttributeListRef attributeList = dictionary->_list;
+    SBAttributeListRef filteredList = filteredDictionary->_list;
+    SBUInteger itemCount;
+    SBUInteger defaultCount;
+    SBUInteger itemIndex;
+    SBUInteger defaultIndex;
 
     itemCount = SBAttributeListSize(attributeList);
+    defaultCount = (defaultList ? SBAttributeListSize(defaultList) : 0);
     itemIndex = FindSelectedItem(attributeList, 0, filter);
+    defaultIndex = (defaultList ? FindSelectedItem(defaultList, 0, filter) : 0);
 
-    while (itemIndex < itemCount) {
-        const SBAttributeItem *attributeItem = SBAttributeListGetAt(attributeList, itemIndex);
+    SBAttributeListClear(filteredList);
 
-        AppendItem(filteredDictionary->_list, attributeItem);
+    /* Merge the two sorted lists, in which an item of the dictionary hides its default */
+    while (itemIndex < itemCount || defaultIndex < defaultCount) {
+        const SBAttributeItem *attributeItem;
+        SBAttributeID attributeID;
+        SBAttributeID defaultAttributeID;
 
-        itemIndex = FindSelectedItem(attributeList, itemIndex + 1, filter);
+        attributeID = GetItemID(attributeList, itemIndex, itemCount);
+        defaultAttributeID = GetItemID(defaultList, defaultIndex, defaultCount);
+
+        if (attributeID <= defaultAttributeID) {
+            attributeItem = SBAttributeListGetAt(attributeList, itemIndex);
+            itemIndex = FindSelectedItem(attributeList, itemIndex + 1, filter);
+        } else {
+            attributeItem = SBAttributeListGetAt(defaultList, defaultIndex);
+        }
+        if (defaultAttributeID <= attributeID) {
+            defaultIndex = FindSelectedItem(defaultList, defaultIndex + 1, filter);
+        }
+
+        AppendItem(filteredList, attributeItem);
     }
 }
 
@@ -192,15 +249,16 @@ SB_INTERNAL const void *AttributeDictionaryFindValue(const AttributeDictionary *
 }
 
 SB_INTERNAL SBBoolean AttributeDictionaryMatchAll(const AttributeDictionary *dictionary,
-    const SBAttributeFilter *filter, const AttributeDictionary *otherDictionary)
+    const SBAttributeFilter *filter, const AttributeDictionary *otherDictionary,
+    SBAttributeListRef defaultList)
 {
     SBAttributeListRef attributeList = dictionary->_list;
     SBAttributeListRef otherAttributeList = otherDictionary->_list;
+    SBBoolean isMatching = SBTrue;
     SBUInteger itemCount;
     SBUInteger otherItemCount;
     SBUInteger itemIndex;
     SBUInteger otherItemIndex;
-    SBBoolean isMatching;
 
     itemCount = SBAttributeListSize(attributeList);
     otherItemCount = SBAttributeListSize(otherAttributeList);
@@ -208,17 +266,32 @@ SB_INTERNAL SBBoolean AttributeDictionaryMatchAll(const AttributeDictionary *dic
     itemIndex = FindSelectedItem(attributeList, 0, filter);
     otherItemIndex = FindSelectedItem(otherAttributeList, 0, filter);
 
-    while (itemIndex < itemCount && otherItemIndex < otherItemCount) {
-        if (!IsItemEqual(attributeList, itemIndex, otherAttributeList, otherItemIndex)) {
-            break;
+    /*
+     * Walk the two sorted lists together. An attribute of only one of them is compared with its
+     * default, and one of neither has the default in both.
+     */
+    while (isMatching && (itemIndex < itemCount || otherItemIndex < otherItemCount)) {
+        SBAttributeID attributeID;
+        SBAttributeID otherAttributeID;
+
+        attributeID = GetItemID(attributeList, itemIndex, itemCount);
+        otherAttributeID = GetItemID(otherAttributeList, otherItemIndex, otherItemCount);
+
+        if (attributeID == otherAttributeID) {
+            isMatching = IsItemEqual(attributeList, itemIndex, otherAttributeList, otherItemIndex);
+        } else if (attributeID < otherAttributeID) {
+            isMatching = IsItemDefault(attributeList, itemIndex, defaultList);
+        } else {
+            isMatching = IsItemDefault(otherAttributeList, otherItemIndex, defaultList);
         }
 
-        itemIndex = FindSelectedItem(attributeList, itemIndex + 1, filter);
-        otherItemIndex = FindSelectedItem(otherAttributeList, otherItemIndex + 1, filter);
+        if (attributeID <= otherAttributeID) {
+            itemIndex = FindSelectedItem(attributeList, itemIndex + 1, filter);
+        }
+        if (otherAttributeID <= attributeID) {
+            otherItemIndex = FindSelectedItem(otherAttributeList, otherItemIndex + 1, filter);
+        }
     }
-
-    /* The dictionaries match only if they run out of selected items together */
-    isMatching = (itemIndex == itemCount && otherItemIndex == otherItemCount);
 
     return isMatching;
 }

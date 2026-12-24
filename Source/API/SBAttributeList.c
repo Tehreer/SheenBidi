@@ -118,6 +118,11 @@ SB_INTERNAL void SBAttributeListBindRegistry(SBAttributeListRef list,
     }
 }
 
+SB_INTERNAL SBBoolean SBAttributeListReserve(SBAttributeListRef list, SBUInteger itemCount)
+{
+    return ListSetCapacity(&list->_list, itemCount);
+}
+
 SB_INTERNAL void SBAttributeListInsertItem(SBAttributeListRef list, SBUInteger itemIndex,
     SBAttributeID attributeID, const void *attributeValue)
 {

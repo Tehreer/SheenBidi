@@ -321,9 +321,11 @@ SB_PUBLIC void SBTextGetParagraphInfo(SBTextRef text, SBUInteger index,
  * Checks whether two text objects are the same object or have equal content.
  *
  * Texts have equal content if they have the same encoding, the same configured base level, the
- * same attribute registry object (or none), the same code units, and equal attributes at every code
- * unit. Code units are compared as they are stored, without any Unicode normalization, so the same
- * characters in different encodings or normalization forms are unequal.
+ * same attribute registry object (or none), equal default values, the same code units, and equal
+ * attributes set at every code unit. Code units are compared as they are stored, without any
+ * Unicode normalization, so the same characters in different encodings or normalization forms are
+ * unequal. An attribute that is set is unequal to one that is not set, even where the value equals
+ * the default.
  *
  * Attribute values are compared with the `equal` function of the value protocol of the registry, or
  * byte for byte if it has none. That function must define an equivalence relation, must keep
@@ -373,7 +375,7 @@ SB_PUBLIC SBBoolean SBTextIsEqual(SBTextRef text, SBTextRef otherText);
  * @param attributeFilter
  *      The attributes whose changes end the run if `boundaries` contains
  *      `SBTextRunBoundaryAttribute`, and that are copied to `attributeList`. `NULL` selects all
- *      attributes.
+ *      attributes. An attribute that is not set has its default value, if it has one.
  * @param resolvedLevel
  *      On output, the resolved level of the run, before any reordering of lines. Pass `NULL` if not
  *      needed.
@@ -381,7 +383,7 @@ SB_PUBLIC SBBoolean SBTextIsEqual(SBTextRef text, SBTextRef otherText);
  *      On output, the script of the run. Pass `NULL` if not needed.
  * @param attributeList
  *      An existing list to fill with the attributes of the run, in the same way as
- *      `SBTextGetAttributes`. Pass `NULL` if not needed.
+ *      `SBTextGetEffectiveAttributes`. Pass `NULL` if not needed.
  * @return
  *      The number of code units, starting at `index`, up to the first requested change or
  *      `maxLength`, whichever comes first. It is at least 1.
@@ -421,26 +423,29 @@ SB_PUBLIC SBScript SBTextGetScriptAtIndex(SBTextRef text, SBUInteger index);
  * The reported range contains the code unit and may begin before it. It is not necessarily the
  * longest such range, as a neighboring range may hold the same value.
  *
+ * An attribute that is not set has its default value, if it has one.
+ *
  * @param text
  *      The text containing the code unit.
  * @param index
  *      The index to the code unit. It must be less than the length of the text.
  * @param attributeID
  *      The ID of the attribute.
- * @param effectiveOffset
+ * @param rangeOffset
  *      On output, the index to the first code unit of the range. Pass `NULL` if not needed.
- * @param effectiveLength
+ * @param rangeLength
  *      On output, the number of code units in the range. Pass `NULL` if not needed.
  * @return
- *      A pointer to the bytes of the value, or `NULL` if the attribute is not set there. It is
+ *      A pointer to the bytes of the value, or `NULL` if the attribute has none there. It is
  *      valid until the text is next edited or released.
  */
 SB_PUBLIC const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index,
-    SBAttributeID attributeID, SBUInteger *effectiveOffset, SBUInteger *effectiveLength);
+    SBAttributeID attributeID, SBUInteger *rangeOffset, SBUInteger *rangeLength);
 
 /**
- * Fills an existing attribute list with the attributes set at a code unit that match a filter, and
- * reports a range over which they stay the same.
+ * Fills an existing attribute list with the attributes of a code unit that match a filter, and
+ * reports a range over which they stay the same. An attribute that is not set has its default
+ * value, if it has one.
  *
  * The previous contents of the list are released, and its storage is reused. If the list is not
  * bound to the attribute registry of `text`, it is bound to it first. If the text has no attribute
@@ -457,14 +462,52 @@ SB_PUBLIC const void *SBTextGetAttributeAtIndex(SBTextRef text, SBUInteger index
  *      The attributes to copy. `NULL` copies all attributes.
  * @param attributeList
  *      The list to fill.
- * @param effectiveOffset
+ * @param rangeOffset
  *      On output, the index to the first code unit of the range. Pass `NULL` if not needed.
- * @param effectiveLength
+ * @param rangeLength
  *      On output, the number of code units in the range. Pass `NULL` if not needed.
  */
-SB_PUBLIC void SBTextGetAttributes(SBTextRef text, SBUInteger index,
+SB_PUBLIC void SBTextGetEffectiveAttributes(SBTextRef text, SBUInteger index,
     const SBAttributeFilter *attributeFilter, SBAttributeListRef attributeList,
-    SBUInteger *effectiveOffset, SBUInteger *effectiveLength);
+    SBUInteger *rangeOffset, SBUInteger *rangeLength);
+
+/**
+ * Same as `SBTextGetEffectiveAttributes`, but leaves out default values, so the list gets only
+ * the attributes that are set at the code unit.
+ *
+ * @param text
+ *      The text containing the code unit.
+ * @param index
+ *      The index to the code unit. It must be less than the length of the text.
+ * @param attributeFilter
+ *      The attributes to copy. `NULL` copies all attributes.
+ * @param attributeList
+ *      The list to fill.
+ * @param rangeOffset
+ *      On output, the index to the first code unit of the range. Pass `NULL` if not needed.
+ * @param rangeLength
+ *      On output, the number of code units in the range. Pass `NULL` if not needed.
+ */
+SB_PUBLIC void SBTextGetExplicitAttributes(SBTextRef text, SBUInteger index,
+    const SBAttributeFilter *attributeFilter, SBAttributeListRef attributeList,
+    SBUInteger *rangeOffset, SBUInteger *rangeLength);
+
+/**
+ * Fills an existing attribute list with the default values of a text that match a filter, which
+ * are those given to `SBTextConfigSetAttributeRegistry` for the config of the text.
+ *
+ * The list is bound and filled as by `SBTextGetEffectiveAttributes`. If the text has no defaults,
+ * it is only cleared.
+ *
+ * @param text
+ *      The text whose defaults are needed.
+ * @param attributeFilter
+ *      The attributes to copy. `NULL` copies all attributes.
+ * @param attributeList
+ *      The list to fill.
+ */
+SB_PUBLIC void SBTextGetDefaultAttributes(SBTextRef text, const SBAttributeFilter *attributeFilter,
+    SBAttributeListRef attributeList);
 
 /**
  * Calls a function for each run of a line in visual order, after applying Rules L1-L2 of the
@@ -662,7 +705,8 @@ SB_PUBLIC void SBTextSetAttribute(SBMutableTextRef text, SBUInteger offset, SBUI
 
 /**
  * Removes the specified attribute from the given range of code units. If the attribute is not
- * present in the range, this operation has no effect.
+ * present in the range, this operation has no effect. Code units that lose a value have the default
+ * one of the attribute, if there is one.
  *
  * If `attributeID` is not registered in the text's attribute registry, this call has no effect.
  *

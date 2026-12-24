@@ -24,11 +24,13 @@
 #include <SheenBidi/SBAttributeRegistry.h>
 #include <SheenBidi/SBTextConfig.h>
 
+#include <API/SBAttributeList.h>
 #include <Core/Object.h>
 
 typedef struct _SBTextConfig {
     ObjectBase _base;
     SBAttributeRegistryRef attributeRegistry;
+    SBAttributeListRef defaultAttributes;   /**< Never edited, as texts share it; can be `NULL`. */
     SBLevel baseLevel;
     SBParagraphUserInfoProtocol userInfoProtocol;
     void *userInfoContext;
