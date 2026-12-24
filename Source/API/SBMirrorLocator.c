@@ -27,7 +27,10 @@
 static void FinalizeMirrorLocator(ObjectRef object)
 {
     SBMirrorLocatorRef locator = object;
-    SBLineRelease(locator->_line);
+
+    if (locator->_line) {
+        SBLineRelease(locator->_line);
+    }
 }
 
 SBMirrorLocatorRef SBMirrorLocatorCreate(void)

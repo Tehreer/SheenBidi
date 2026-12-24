@@ -507,6 +507,7 @@ void AlgorithmTests::run()
     testParagraphCreation();
     testIsolatingRunEOS();
     testLineLevelReset();
+    testMirrorLocatorWithoutLine();
     testBidiAlgorithm();
 }
 
@@ -778,6 +779,24 @@ void AlgorithmTests::testLineLevelReset() {
     test(U"a\t\u2066\u202A\u202C\u2069b", 1, {2, 1, 2, 2, 2, 2, 2});
     test(U"a\t \u202A\u202C \u200Bb", 1, {2, 1, 2, 2, 2, 2, 2, 2});
     test(U"\u2066\t\u200B\u2066\u200B:\t", 1, {1, 1, 1, 2, 2, 4, 1});
+
+    cout << "Passed." << endl;
+    cout << endl;
+}
+
+void AlgorithmTests::testMirrorLocatorWithoutLine() {
+    cout << "Running mirror locator without line tests." << endl;
+
+    // Releasing a locator that never loaded a line must not crash.
+    auto unusedLocator = SBMirrorLocatorCreate();
+    assert(!SBMirrorLocatorMoveNext(unusedLocator));
+    SBMirrorLocatorRelease(unusedLocator);
+
+    // The same applies to a locator whose loaded line was NULL.
+    auto emptyLocator = SBMirrorLocatorCreate();
+    SBMirrorLocatorLoadLine(emptyLocator, nullptr, nullptr);
+    assert(!SBMirrorLocatorMoveNext(emptyLocator));
+    SBMirrorLocatorRelease(emptyLocator);
 
     cout << "Passed." << endl;
     cout << endl;
