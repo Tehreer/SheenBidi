@@ -300,6 +300,7 @@ void TextTests::run() {
     testParagraphUserInfoProvider();
     testParagraphUserInfoInvalidation();
     testParagraphUserInfoCopySharing();
+    testParagraphUserInfoProviderInCopy();
     testParagraphUserInfoLifecycle();
     testEqualityOfContent();
     testEqualityOfDifferences();
@@ -2299,6 +2300,44 @@ void TextTests::testParagraphUserInfoCopySharing() {
     SBTextRelease(copy);
     assert(sourceValue->refcount == 1); // back down: only the source's reference remains
 
+    SBTextRelease(text);
+    SBTextConfigRelease(config);
+}
+
+void TextTests::testParagraphUserInfoProviderInCopy() {
+    AttributeValue red("red");
+
+    // Records whether the color is visible, and provides no user info, so that copies ask again.
+    auto provider = [](SBTextRef text, SBUInteger offset, SBUInteger,
+            void *context) -> const void * {
+        auto sightings = static_cast<std::vector<bool> *>(context);
+        auto value = SBTextGetAttributeAtIndex(text, offset, AttributeID::Color, nullptr, nullptr);
+        sightings->push_back(value != nullptr);
+
+        return nullptr;
+    };
+    SBParagraphUserInfoProtocol protocol = { provider, nullptr, nullptr };
+    std::vector<bool> sightings;
+
+    auto config = SBTextConfigCreate();
+    SBTextConfigSetAttributeRegistry(config, DefaultAttributeRegistry, nullptr, 0);
+    SBTextConfigSetParagraphUserInfoProtocol(config, &protocol, &sightings);
+
+    auto text = SBTextCreateMutable(SBStringEncodingUTF8, config);
+    SBTextBeginEditing(text);
+    SBTextAppendCodeUnits(text, "abc", 3);
+    SBTextSetAttribute(text, 0, 3, AttributeID::Color, &red);
+
+    // A copy made in a batch of edits analyzes itself at once.
+    auto editingCopy = SBTextCreateMutableCopy(text);
+    assert(sightings == std::vector<bool>({true}));
+
+    SBTextEndEditing(text);
+    auto copy = SBTextCreateMutableCopy(text);
+    assert(sightings == std::vector<bool>({true, true, true}));
+
+    SBTextRelease(copy);
+    SBTextRelease(editingCopy);
     SBTextRelease(text);
     SBTextConfigRelease(config);
 }

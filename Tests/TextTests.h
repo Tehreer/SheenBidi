@@ -62,6 +62,7 @@ private:
     void testParagraphUserInfoProvider();
     void testParagraphUserInfoInvalidation();
     void testParagraphUserInfoCopySharing();
+    void testParagraphUserInfoProviderInCopy();
     void testParagraphUserInfoLifecycle();
     void testEqualityOfContent();
     void testEqualityOfDifferences();

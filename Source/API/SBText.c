@@ -736,8 +736,10 @@ SBMutableTextRef SBTextCreateMutableCopy(SBTextRef text)
         TextBufferCopyCodeUnits(&textCopy->buffer, &text->buffer);
         BidiTypesBufferCopyBidiTypes(&textCopy->bidiTypes, &text->bidiTypes);
         TextAnalysisCopyParagraphs(&textCopy->analysis, analysis);
-        TextAnalysisFlush(&textCopy->analysis, &textCopy->buffer, &textCopy->bidiTypes);
         AttributeManagerCopyAttributes(&textCopy->attributeManager, &text->attributeManager);
+
+        /* The analysis comes last, as its provider of user infos may query the attributes */
+        TextAnalysisFlush(&textCopy->analysis, &textCopy->buffer, &textCopy->bidiTypes);
     }
 
     return textCopy;
