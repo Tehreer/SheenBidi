@@ -42,6 +42,7 @@ public:
     void testParagraphCreation();
     void testIsolatingRunEOS();
     void testLineLevelReset();
+    void testMirrorLocatorWithoutLine();
     void testBidiAlgorithm();
 
 private:
